@@ -9,7 +9,9 @@
     "@react-navigation/native": "^7.5.5",
     "@react-navigation/native-stack": "^7.22.0",
     "expo": "~58.1.5",
+    "expo-file-system": "~58.0.18",
     "expo-image": "~58.0.19",
+    "expo-intent-launcher": "~58.0.3",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
     "react-native": "0.88.2",
@@ -25,7 +27,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/types.ts src/services/parser.ts src/services/gomanga.ts && node --test tests/scraper.test.mjs"
+    "serve:update": "node scripts/serve-update.mjs",
+    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/gomanga.ts src/services/updaterParser.ts && node --test tests/scraper.test.mjs"
   },
   "private": true
 }

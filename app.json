@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "GoManga",
+    "name": "DudManga",
     "slug": "gomanga-app",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -18,8 +18,7 @@
       "adaptiveIcon": {
         "backgroundColor": "#0B0D12",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundImage": "./assets/android-icon-background.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -28,7 +27,7 @@
     },
     "plugins": [
       "expo-image",
-      "./plugins/with-android-native-libs"
+      "./plugins/with-android-native-libs.js"
     ]
   }
 }

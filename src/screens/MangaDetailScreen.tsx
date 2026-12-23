@@ -1,7 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,43 +22,171 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, getTypeBadgeColor } from '../theme';
-import { fetchMangaDetail, resolveSeriesUrlFromChapter } from '../services/gomanga';
-import { normalizeUrl } from '../services/parser';
 import {
+  fetchMangaDetail,
+  findLinkedSourcesForSeries,
+  resolveSeriesUrlFromChapter,
+  searchAllSources,
+} from '../services/gomanga';
+import {
+  buildCanonicalSeriesKey,
+  extractSearchQueryFromTitle,
+  mergeChaptersAcrossSources,
+} from '../services/seriesMatcher';
+import { getSourceById, type SourceId } from '../services/sources';
+import {
+  addManualLinkToSeries,
   getHistory,
+  getLinkedSeries,
+  getReadChapterKeys,
   getReadChapters,
   isBookmarked,
+  isChapterMarkedRead,
+  removeLinkFromSeries,
+  saveLinkedSeries,
   toggleBookmark,
 } from '../services/storage';
-import type { ChapterSummary, HistoryItem, MangaDetail } from '../services/types';
+import type {
+  HistoryItem,
+  LinkedSeriesRef,
+  MangaCardItem,
+  MangaDetail,
+  SyncedChapter,
+} from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { ErrorView, LoadingView } from '../components/StateView';
 
 type DetailRouteProp = RouteProp<RootStackParamList, 'MangaDetail'>;
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
+interface ChapterRowProps {
+  item: SyncedChapter;
+  isRead: boolean;
+  onPress: (ch: SyncedChapter) => void;
+}
+
+const ChapterRow = memo(function ChapterRowBase({
+  item,
+  isRead,
+  onPress,
+}: ChapterRowProps) {
+  return (
+    <Pressable
+      onPress={() => onPress(item)}
+      style={({ pressed }) => [
+        styles.chapterRow,
+        isRead && styles.chapterRowRead,
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={styles.chapterLeft}>
+        <View style={styles.chapterTitleRow}>
+          <Text
+            style={[styles.chapterTitle, isRead && styles.chapterTitleRead]}
+            numberOfLines={1}
+          >
+            {item.label}
+          </Text>
+          <View style={styles.mirrorTags}>
+            {item.mirrors.map((m) => {
+              const cfg = getSourceById(m.sourceId);
+              return (
+                <View
+                  key={m.sourceId}
+                  style={[styles.mirrorTag, { backgroundColor: cfg.badgeColor }]}
+                >
+                  <Text style={styles.mirrorTagText}>{cfg.shortName}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+        {item.date ? <Text style={styles.chapterDate}>{item.date}</Text> : null}
+      </View>
+
+      {isRead ? (
+        <Ionicons name="checkmark-circle" size={18} color={COLORS.accent} />
+      ) : (
+        <Ionicons name="chevron-forward" size={17} color={COLORS.textMuted} />
+      )}
+    </Pressable>
+  );
+});
+
 export function MangaDetailScreen() {
   const route = useRoute<DetailRouteProp>();
   const navigation = useNavigation<NavProp>();
-  const { seriesUrl: paramSeriesUrl, resolveFromChapterUrl, initialTitle, initialCover } =
-    route.params;
+  const {
+    seriesUrl: paramSeriesUrl,
+    resolveFromChapterUrl,
+    initialTitle,
+    initialCover,
+    initialLinks,
+  } = route.params;
 
   const [detail, setDetail] = useState<MangaDetail | null>(null);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(paramSeriesUrl ?? null);
+  const [canonicalKey, setCanonicalKey] = useState<string>('');
+  const [linkedSources, setLinkedSources] = useState<LinkedSeriesRef[]>(initialLinks ?? []);
+  const [sourceDetails, setSourceDetails] = useState<Record<string, MangaDetail>>({});
+  const [selectedSourceFilter, setSelectedSourceFilter] = useState<'all' | SourceId>('all');
+  const [syncing, setSyncing] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [bookmarked, setBookmarked] = useState(false);
   const [readSet, setReadSet] = useState<Set<string>>(new Set());
+  const [readKeySet, setReadKeySet] = useState<Set<string>>(new Set());
   const [historyEntry, setHistoryEntry] = useState<HistoryItem | null>(null);
 
   const [sortDesc, setSortDesc] = useState(true);
   const [chapterQuery, setChapterQuery] = useState('');
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
 
+  // Manual link modal state
+  const [linkModalVisible, setLinkModalVisible] = useState(false);
+  const [linkQuery, setLinkQuery] = useState('');
+  const [linkResults, setLinkResults] = useState<MangaCardItem[]>([]);
+  const [linkSearching, setLinkSearching] = useState(false);
+
+  const hydrateExtraDetails = useCallback(
+    async (
+      primaryDetail: MangaDetail,
+      links: LinkedSeriesRef[],
+      existingDetails: Record<string, MangaDetail>
+    ) => {
+      const nextDetails: Record<string, MangaDetail> = {
+        ...existingDetails,
+        [primaryDetail.sourceId]: primaryDetail,
+      };
+      const toFetch = links.filter(
+        (l) => l.sourceId !== primaryDetail.sourceId && !nextDetails[l.sourceId]
+      );
+      if (toFetch.length === 0) {
+        setSourceDetails(nextDetails);
+        return nextDetails;
+      }
+
+      const settled = await Promise.allSettled(
+        toFetch.map((l) => fetchMangaDetail(l.seriesUrl))
+      );
+      for (let i = 0; i < toFetch.length; i++) {
+        const res = settled[i];
+        if (res.status === 'fulfilled') {
+          nextDetails[toFetch[i].sourceId] = res.value;
+        }
+      }
+      setSourceDetails(nextDetails);
+      return nextDetails;
+    },
+    []
+  );
+
   const loadDetail = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSelectedSourceFilter('all');
     try {
       let targetUrl = paramSeriesUrl ?? null;
       if (!targetUrl && resolveFromChapterUrl) {
@@ -64,16 +196,54 @@ export function MangaDetailScreen() {
         throw new Error('ไม่พบลิงก์หน้ารายละเอียดของเรื่องนี้');
       }
       setResolvedUrl(targetUrl);
-      const data = await fetchMangaDetail(targetUrl);
-      setDetail(data);
-      const saved = await isBookmarked(targetUrl);
-      setBookmarked(saved);
+
+      const primary = await fetchMangaDetail(targetUrl);
+      const cKey = buildCanonicalSeriesKey(primary.title) || targetUrl.toLowerCase();
+      setDetail(primary);
+      setCanonicalKey(cKey);
+      setSourceDetails({ [primary.sourceId]: primary });
+
+      const savedBm = await isBookmarked(targetUrl, cKey, primary.title);
+      setBookmarked(savedBm);
+      setLoading(false);
+
+      // Sync chapters across the other 4 websites in the background without blocking UI.
+      setSyncing(true);
+      try {
+        const [savedLinks, discovered] = await Promise.all([
+          getLinkedSeries(cKey),
+          findLinkedSourcesForSeries(
+            primary.title,
+            primary.sourceId,
+            targetUrl,
+            primary.altTitles
+          ),
+        ]);
+
+        const mergedLinks: LinkedSeriesRef[] = [
+          {
+            sourceId: primary.sourceId,
+            seriesUrl: targetUrl,
+            title: primary.title,
+            coverUrl: primary.coverUrl || undefined,
+          },
+        ];
+        for (const candidate of [...savedLinks, ...(initialLinks ?? []), ...discovered]) {
+          if (!mergedLinks.some((l) => l.sourceId === candidate.sourceId)) {
+            mergedLinks.push(candidate);
+          }
+        }
+        setLinkedSources(mergedLinks);
+        await saveLinkedSeries(cKey, primary.title, mergedLinks);
+        await hydrateExtraDetails(primary, mergedLinks, { [primary.sourceId]: primary });
+      } finally {
+        setSyncing(false);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดข้อมูลเรื่องไม่สำเร็จ');
-    } finally {
       setLoading(false);
     }
-  }, [paramSeriesUrl, resolveFromChapterUrl]);
+  }, [paramSeriesUrl, resolveFromChapterUrl, initialLinks, hydrateExtraDetails]);
 
   useEffect(() => {
     void loadDetail();
@@ -82,54 +252,171 @@ export function MangaDetailScreen() {
   useFocusEffect(
     useCallback(() => {
       void (async () => {
-        const [reads, hist] = await Promise.all([getReadChapters(), getHistory()]);
+        const [reads, readKeys, hist] = await Promise.all([
+          getReadChapters(),
+          getReadChapterKeys(),
+          getHistory(),
+        ]);
         setReadSet(reads);
-        if (resolvedUrl) {
-          const norm = normalizeUrl(resolvedUrl);
-          setHistoryEntry(hist.find((h) => h.seriesKey === norm) ?? null);
-          setBookmarked(await isBookmarked(resolvedUrl));
+        setReadKeySet(readKeys);
+        if (resolvedUrl || canonicalKey) {
+          setHistoryEntry(
+            hist.find(
+              (h) =>
+                (canonicalKey && (h.canonicalKey === canonicalKey || h.seriesKey === canonicalKey)) ||
+                (resolvedUrl && h.seriesUrl === resolvedUrl)
+            ) ?? null
+          );
+          if (resolvedUrl) {
+            setBookmarked(await isBookmarked(resolvedUrl, canonicalKey, detail?.title));
+          }
         }
       })();
-    }, [resolvedUrl])
+    }, [resolvedUrl, canonicalKey, detail?.title])
   );
+
+  const syncedChapters = useMemo<SyncedChapter[]>(() => {
+    if (!detail) return [];
+    const entries = linkedSources
+      .map((l) => {
+        const d = sourceDetails[l.sourceId];
+        return d ? { sourceId: l.sourceId, seriesUrl: l.seriesUrl, detail: d } : null;
+      })
+      .filter(
+        (e): e is { sourceId: SourceId; seriesUrl: string; detail: MangaDetail } => e !== null
+      );
+    if (entries.length === 0) {
+      entries.push({
+        sourceId: detail.sourceId,
+        seriesUrl: resolvedUrl ?? detail.seriesUrl,
+        detail,
+      });
+    }
+    return mergeChaptersAcrossSources(entries);
+  }, [detail, linkedSources, sourceDetails, resolvedUrl]);
+
+  const filteredChapters = useMemo(() => {
+    let base =
+      selectedSourceFilter === 'all'
+        ? syncedChapters
+        : syncedChapters.filter((ch) =>
+            ch.mirrors.some((m) => m.sourceId === selectedSourceFilter)
+          );
+    if (!sortDesc) {
+      base = [...base].reverse();
+    }
+    const q = chapterQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (ch) => ch.label.toLowerCase().includes(q) || ch.key.toLowerCase().includes(q)
+    );
+  }, [syncedChapters, selectedSourceFilter, sortDesc, chapterQuery]);
 
   const handleToggleBookmark = async () => {
     if (!detail || !resolvedUrl) return;
     const next = await toggleBookmark({
+      canonicalKey: canonicalKey || undefined,
+      sourceId: detail.sourceId,
       seriesUrl: resolvedUrl,
       title: detail.title,
       coverUrl: detail.coverUrl || initialCover || '',
       type: detail.type,
+      linkedSources,
     });
     setBookmarked(next);
   };
 
-  const filteredChapters = useMemo(() => {
-    if (!detail) return [];
-    const base = sortDesc ? detail.chapters : [...detail.chapters].reverse();
-    const q = chapterQuery.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (ch) => ch.title.toLowerCase().includes(q) || ch.number.toLowerCase().includes(q)
-    );
-  }, [detail, sortDesc, chapterQuery]);
+  const openReaderForSyncedChapter = useCallback(
+    (ch: SyncedChapter) => {
+      const preferred =
+        selectedSourceFilter !== 'all'
+          ? ch.mirrors.find((m) => m.sourceId === selectedSourceFilter) ?? ch.mirrors[0]
+          : ch.mirrors[0];
+      if (!preferred) return;
 
-  const openReader = useCallback(
-    (ch: ChapterSummary) => {
       navigation.navigate('Reader', {
-        chapterUrl: ch.url,
+        chapterUrl: preferred.url,
         title: detail?.title ?? initialTitle,
-        chapterLabel: ch.title,
+        chapterLabel: ch.label,
+        chapterNum: ch.numericOrder >= 0 ? ch.key : undefined,
         coverUrl: detail?.coverUrl ?? initialCover,
         seriesUrl: resolvedUrl ?? undefined,
         seriesTitle: detail?.title ?? initialTitle,
+        canonicalKey: canonicalKey || undefined,
+        sourceId: preferred.sourceId,
+        chapterMirrors: ch.mirrors,
+        syncedChapters,
       });
     },
-    [navigation, detail, initialTitle, initialCover, resolvedUrl]
+    [
+      navigation,
+      selectedSourceFilter,
+      detail,
+      initialTitle,
+      initialCover,
+      resolvedUrl,
+      canonicalKey,
+      syncedChapters,
+    ]
   );
 
-  const firstChapter = detail?.chapters[detail.chapters.length - 1] ?? null;
-  const latestChapter = detail?.chapters[0] ?? null;
+  const openLinkModal = () => {
+    const initialQ = detail ? extractSearchQueryFromTitle(detail.title) : '';
+    setLinkQuery(initialQ);
+    setLinkResults([]);
+    setLinkModalVisible(true);
+    if (initialQ) {
+      void runManualLinkSearch(initialQ);
+    }
+  };
+
+  const runManualLinkSearch = async (query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setLinkSearching(true);
+    try {
+      const results = await searchAllSources(trimmed, 'all', false);
+      setLinkResults(results);
+    } finally {
+      setLinkSearching(false);
+    }
+  };
+
+  const handleAddManualLink = async (ref: LinkedSeriesRef) => {
+    if (!detail || !canonicalKey) return;
+    const nextLinks = await addManualLinkToSeries(canonicalKey, detail.title, ref);
+    setLinkedSources(nextLinks);
+    setLinkModalVisible(false);
+    setSyncing(true);
+    try {
+      await hydrateExtraDetails(detail, nextLinks, sourceDetails);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleRemoveLink = (sourceId: SourceId) => {
+    if (!detail || !canonicalKey || sourceId === detail.sourceId) return;
+    const cfg = getSourceById(sourceId);
+    Alert.alert('ยกเลิกการเชื่อมเว็บ', `ต้องการยกเลิกการซิงค์จาก ${cfg.name} หรือไม่?`, [
+      { text: 'ยกเลิก', style: 'cancel' },
+      {
+        text: 'ยกเลิกการเชื่อม',
+        style: 'destructive',
+        onPress: () => {
+          void removeLinkFromSeries(canonicalKey, sourceId).then((nextLinks) => {
+            setLinkedSources(nextLinks);
+            if (selectedSourceFilter === sourceId) {
+              setSelectedSourceFilter('all');
+            }
+          });
+        },
+      },
+    ]);
+  };
+
+  const firstChapter = syncedChapters[syncedChapters.length - 1] ?? null;
+  const latestChapter = syncedChapters[0] ?? null;
 
   const renderHeader = () => {
     if (!detail) return null;
@@ -143,7 +430,8 @@ export function MangaDetailScreen() {
               source={{ uri: cover }}
               style={styles.heroBackdrop}
               contentFit="cover"
-              blurRadius={18}
+              transition={0}
+              allowDownscaling
             />
           ) : null}
           <View style={styles.heroOverlay} />
@@ -202,16 +490,24 @@ export function MangaDetailScreen() {
             disabled={!historyEntry && !firstChapter}
             onPress={() => {
               if (historyEntry) {
+                const matchedSynced = historyEntry.chapterNum
+                  ? syncedChapters.find((c) => c.key === historyEntry.chapterNum)
+                  : undefined;
                 navigation.navigate('Reader', {
                   chapterUrl: historyEntry.chapterUrl,
                   title: detail.title,
                   chapterLabel: historyEntry.chapterLabel,
+                  chapterNum: historyEntry.chapterNum,
                   coverUrl: cover,
                   seriesUrl: resolvedUrl ?? undefined,
                   seriesTitle: detail.title,
+                  canonicalKey: canonicalKey || undefined,
+                  sourceId: historyEntry.sourceId,
+                  chapterMirrors: matchedSynced?.mirrors,
+                  syncedChapters,
                 });
               } else if (firstChapter) {
-                openReader(firstChapter);
+                openReaderForSyncedChapter(firstChapter);
               }
             }}
             style={({ pressed }) => [
@@ -228,7 +524,7 @@ export function MangaDetailScreen() {
 
           {latestChapter ? (
             <Pressable
-              onPress={() => openReader(latestChapter)}
+              onPress={() => openReaderForSyncedChapter(latestChapter)}
               style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             >
               <Text style={styles.secondaryBtnText}>ตอนล่าสุด</Text>
@@ -249,6 +545,81 @@ export function MangaDetailScreen() {
               color={bookmarked ? COLORS.bg : COLORS.text}
             />
           </Pressable>
+        </View>
+
+        <View style={styles.syncSection}>
+          <View style={styles.syncHeaderRow}>
+            <Text style={styles.syncTitle}>
+              แหล่งที่เชื่อมไว้ ({linkedSources.length || 1} เว็บ)
+            </Text>
+            {syncing ? (
+              <View style={styles.syncingIndicator}>
+                <ActivityIndicator size="small" color={COLORS.accent} />
+                <Text style={styles.syncingText}>กำลังซิงค์ตอน...</Text>
+              </View>
+            ) : (
+              <Pressable onPress={openLinkModal} style={styles.addLinkBtn}>
+                <Ionicons name="link" size={13} color={COLORS.accent} />
+                <Text style={styles.addLinkText}>เชื่อมเว็บเพิ่ม</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.syncChipRow}
+          >
+            <Pressable
+              onPress={() => setSelectedSourceFilter('all')}
+              style={[
+                styles.syncChip,
+                selectedSourceFilter === 'all' && styles.syncChipActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.syncChipText,
+                  selectedSourceFilter === 'all' && styles.syncChipTextActive,
+                ]}
+              >
+                ซิงค์รวม ({syncedChapters.length})
+              </Text>
+            </Pressable>
+
+            {linkedSources.map((link) => {
+              const cfg = getSourceById(link.sourceId);
+              const count = sourceDetails[link.sourceId]?.chapters.length;
+              const active = selectedSourceFilter === link.sourceId;
+              return (
+                <Pressable
+                  key={link.sourceId}
+                  onPress={() => setSelectedSourceFilter(link.sourceId)}
+                  onLongPress={() => handleRemoveLink(link.sourceId)}
+                  style={[
+                    styles.syncChip,
+                    active && { backgroundColor: cfg.badgeColor, borderColor: cfg.badgeColor },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.syncDot,
+                      { backgroundColor: active ? '#FFFFFF' : cfg.badgeColor },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.syncChipText,
+                      active && styles.syncChipTextActive,
+                    ]}
+                  >
+                    {cfg.shortName}
+                    {typeof count === 'number' ? ` (${count})` : ''}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {detail.synopsis ? (
@@ -307,7 +678,7 @@ export function MangaDetailScreen() {
 
         <View style={styles.chapterHeader}>
           <Text style={styles.sectionTitle}>
-            รายชื่อตอน ({detail.chapters.length})
+            รายชื่อตอน ({filteredChapters.length})
           </Text>
           <Pressable
             onPress={() => setSortDesc((prev) => !prev)}
@@ -361,45 +732,122 @@ export function MangaDetailScreen() {
       ) : (
         <FlatList
           data={filteredChapters}
-          keyExtractor={(item) => item.url}
+          keyExtractor={(item) => item.key}
           ListHeaderComponent={renderHeader}
           contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => {
-            const isRead = readSet.has(normalizeUrl(item.url));
-            return (
-              <Pressable
-                onPress={() => openReader(item)}
-                style={({ pressed }) => [
-                  styles.chapterRow,
-                  isRead && styles.chapterRowRead,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={styles.chapterLeft}>
-                  <Text
-                    style={[styles.chapterTitle, isRead && styles.chapterTitleRead]}
-                    numberOfLines={1}
-                  >
-                    {item.title}
-                  </Text>
-                  {item.date ? (
-                    <Text style={styles.chapterDate}>{item.date}</Text>
-                  ) : null}
-                </View>
-
-                {isRead ? (
-                  <Ionicons name="checkmark-circle" size={18} color={COLORS.accent} />
-                ) : (
-                  <Ionicons name="chevron-forward" size={17} color={COLORS.textMuted} />
-                )}
-              </Pressable>
-            );
-          }}
+          initialNumToRender={16}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          removeClippedSubviews
+          renderItem={({ item }) => (
+            <ChapterRow
+              item={item}
+              isRead={isChapterMarkedRead(
+                readSet,
+                readKeySet,
+                item.mirrors.map((m) => m.url),
+                canonicalKey,
+                item.numericOrder >= 0 ? item.key : undefined
+              )}
+              onPress={openReaderForSyncedChapter}
+            />
+          )}
           ListEmptyComponent={
             <Text style={styles.emptyChapters}>ไม่พบตอนที่ตรงกับคำค้น</Text>
           }
         />
       )}
+
+      <Modal
+        visible={linkModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setLinkModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>เชื่อมเรื่องเดียวกันจากเว็บอื่น</Text>
+              <Pressable onPress={() => setLinkModalVisible(false)} hitSlop={8}>
+                <Ionicons name="close" size={22} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+
+            <View style={styles.modalSearchRow}>
+              <TextInput
+                value={linkQuery}
+                onChangeText={setLinkQuery}
+                placeholder="พิมพ์ชื่อเรื่องเพื่อค้นหาใน 5 เว็บ..."
+                placeholderTextColor={COLORS.textMuted}
+                style={styles.modalInput}
+                returnKeyType="search"
+                onSubmitEditing={() => void runManualLinkSearch(linkQuery)}
+              />
+              <Pressable
+                onPress={() => void runManualLinkSearch(linkQuery)}
+                style={styles.modalSearchBtn}
+              >
+                <Text style={styles.modalSearchBtnText}>ค้นหา</Text>
+              </Pressable>
+            </View>
+
+            {linkSearching ? (
+              <View style={styles.modalLoading}>
+                <ActivityIndicator color={COLORS.accent} />
+              </View>
+            ) : (
+              <FlatList
+                data={linkResults.flatMap((item) =>
+                  item.linkedSources && item.linkedSources.length > 0
+                    ? item.linkedSources
+                    : [
+                        {
+                          sourceId: item.sourceId,
+                          seriesUrl: item.url,
+                          title: item.title,
+                          latestChapter: item.chapterLabel,
+                          coverUrl: item.coverUrl,
+                        },
+                      ]
+                )}
+                keyExtractor={(item) => `${item.sourceId}:${item.seriesUrl}`}
+                style={styles.modalList}
+                renderItem={({ item }) => {
+                  const cfg = getSourceById(item.sourceId);
+                  const alreadyLinked = linkedSources.some(
+                    (l) => l.sourceId === item.sourceId && l.seriesUrl === item.seriesUrl
+                  );
+                  return (
+                    <Pressable
+                      disabled={alreadyLinked}
+                      onPress={() => void handleAddManualLink(item)}
+                      style={[styles.modalRow, alreadyLinked && styles.modalRowDisabled]}
+                    >
+                      <View style={[styles.mirrorTag, { backgroundColor: cfg.badgeColor }]}>
+                        <Text style={styles.mirrorTagText}>{cfg.shortName}</Text>
+                      </View>
+                      <View style={styles.modalRowTextWrap}>
+                        <Text style={styles.modalRowTitle} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        {item.latestChapter ? (
+                          <Text style={styles.modalRowSub}>{item.latestChapter}</Text>
+                        ) : null}
+                      </View>
+                      <Text style={styles.modalActionText}>
+                        {alreadyLinked ? 'เชื่อมแล้ว' : '+ เชื่อม'}
+                      </Text>
+                    </Pressable>
+                  );
+                }}
+                ListEmptyComponent={
+                  <Text style={styles.emptyChapters}>ไม่พบผลลัพธ์</Text>
+                }
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -447,7 +895,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    opacity: 0.35,
+    opacity: 0.16,
   },
   heroOverlay: {
     position: 'absolute',
@@ -576,9 +1024,79 @@ const styles = StyleSheet.create({
   disabledBtn: {
     opacity: 0.45,
   },
+  syncSection: {
+    marginTop: 16,
+    gap: 8,
+  },
+  syncHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+  },
+  syncTitle: {
+    color: COLORS.textSecondary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  syncingIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  syncingText: {
+    color: COLORS.accent,
+    fontSize: 12,
+  },
+  addLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.accentSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  addLinkText: {
+    color: COLORS.accent,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  syncChipRow: {
+    paddingHorizontal: 14,
+    gap: 7,
+  },
+  syncChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  syncChipActive: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  syncDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  syncChipText: {
+    color: COLORS.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  syncChipTextActive: {
+    color: '#0B0D12',
+  },
   section: {
     paddingHorizontal: 14,
-    marginTop: 18,
+    marginTop: 16,
   },
   sectionTitle: {
     color: COLORS.text,
@@ -697,15 +1215,35 @@ const styles = StyleSheet.create({
   },
   chapterLeft: {
     flex: 1,
-    gap: 2,
+    gap: 3,
+  },
+  chapterTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   chapterTitle: {
     color: COLORS.text,
     fontSize: 14,
     fontWeight: '600',
+    flexShrink: 1,
   },
   chapterTitleRead: {
     color: COLORS.textSecondary,
+  },
+  mirrorTags: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  mirrorTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+  },
+  mirrorTagText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
   },
   chapterDate: {
     color: COLORS.textMuted,
@@ -716,6 +1254,101 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     paddingVertical: 24,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: COLORS.bg,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderTopWidth: 1,
+    borderColor: COLORS.border,
+    maxHeight: '78%',
+    paddingBottom: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+  modalTitle: {
+    color: COLORS.text,
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+  modalSearchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 14,
+  },
+  modalInput: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 42,
+    color: COLORS.text,
+    fontSize: 14,
+  },
+  modalSearchBtn: {
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSearchBtnText: {
+    color: COLORS.bg,
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  modalLoading: {
+    paddingVertical: 30,
+    alignItems: 'center',
+  },
+  modalList: {
+    paddingHorizontal: 14,
+  },
+  modalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  modalRowDisabled: {
+    opacity: 0.5,
+  },
+  modalRowTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  modalRowTitle: {
+    color: COLORS.text,
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  modalRowSub: {
+    color: COLORS.textMuted,
+    fontSize: 11.5,
+  },
+  modalActionText: {
+    color: COLORS.accent,
+    fontSize: 12,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.78,

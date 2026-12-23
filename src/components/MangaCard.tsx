@@ -3,29 +3,38 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, getTypeBadgeColor } from '../theme';
+import { getSourceById, type SourceId } from '../services/sources';
 import type { MangaCardItem } from '../services/types';
 
 interface MangaCardProps {
   item: MangaCardItem;
-  onPress: () => void;
-  onPressAllChapters?: () => void;
-  onLongPress?: () => void;
+  onPressItem: (item: MangaCardItem) => void;
+  onPressAllChapters?: (item: MangaCardItem) => void;
+  onLongPressItem?: (item: MangaCardItem) => void;
   showAllChaptersChip?: boolean;
 }
 
 function MangaCardBase({
   item,
-  onPress,
+  onPressItem,
   onPressAllChapters,
-  onLongPress,
+  onLongPressItem,
   showAllChaptersChip = false,
 }: MangaCardProps) {
   const badgeColor = getTypeBadgeColor(item.type);
 
+  const sourceIds: SourceId[] =
+    item.linkedSources && item.linkedSources.length > 0
+      ? item.linkedSources.map((l) => l.sourceId)
+      : [item.sourceId];
+  const uniqueSources = [...new Set(sourceIds)];
+  const visibleSources = uniqueSources.slice(0, 3);
+  const extraSourcesCount = Math.max(0, uniqueSources.length - visibleSources.length);
+
   return (
     <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
+      onPress={() => onPressItem(item)}
+      onLongPress={onLongPressItem ? () => onLongPressItem(item) : undefined}
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
       <View style={styles.coverWrap}>
@@ -34,7 +43,9 @@ function MangaCardBase({
             source={{ uri: item.coverUrl }}
             style={styles.cover}
             contentFit="cover"
-            transition={180}
+            transition={0}
+            recyclingKey={item.coverUrl}
+            allowDownscaling
             cachePolicy="memory-disk"
           />
         ) : (
@@ -61,6 +72,25 @@ function MangaCardBase({
             <Text style={styles.ratingText}>{item.rating}</Text>
           </View>
         ) : null}
+
+        <View style={styles.sourceBadgeRow}>
+          {visibleSources.map((sid) => {
+            const cfg = getSourceById(sid);
+            return (
+              <View
+                key={sid}
+                style={[styles.sourcePill, { backgroundColor: cfg.badgeColor }]}
+              >
+                <Text style={styles.sourcePillText}>{cfg.shortName}</Text>
+              </View>
+            );
+          })}
+          {extraSourcesCount > 0 ? (
+            <View style={styles.sourceMorePill}>
+              <Text style={styles.sourcePillText}>+{extraSourcesCount}</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.meta}>
@@ -84,7 +114,7 @@ function MangaCardBase({
               hitSlop={8}
               onPress={(e) => {
                 e.stopPropagation?.();
-                onPressAllChapters();
+                onPressAllChapters(item);
               }}
               style={({ pressed }) => [styles.allBtn, pressed && styles.allBtnPressed]}
             >
@@ -110,7 +140,6 @@ const styles = StyleSheet.create({
   },
   cardPressed: {
     opacity: 0.85,
-    transform: [{ scale: 0.985 }],
   },
   coverWrap: {
     width: '100%',
@@ -172,6 +201,33 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 10.5,
     fontWeight: '700',
+  },
+  sourceBadgeRow: {
+    position: 'absolute',
+    bottom: 6,
+    left: 6,
+    right: 6,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  sourcePill: {
+    paddingHorizontal: 5.5,
+    paddingVertical: 2,
+    borderRadius: 5,
+    opacity: 0.94,
+  },
+  sourceMorePill: {
+    paddingHorizontal: 5.5,
+    paddingVertical: 2,
+    borderRadius: 5,
+    backgroundColor: 'rgba(11, 13, 18, 0.85)',
+  },
+  sourcePillText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   meta: {
     padding: 9,

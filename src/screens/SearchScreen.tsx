@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,8 +14,8 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
-import { searchManga } from '../services/gomanga';
-import { normalizeUrl } from '../services/parser';
+import { searchAllSources } from '../services/gomanga';
+import { SOURCES, type SourceFilter } from '../services/sources';
 import {
   addRecentSearch,
   clearRecentSearches,
@@ -33,16 +33,14 @@ export function SearchScreen() {
 
   const [input, setInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
+  const [selectedSource, setSelectedSource] = useState<SourceFilter>('all');
+  const [mangaOnly, setMangaOnly] = useState(true);
+
   const [items, setItems] = useState<MangaCardItem[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(false);
-
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const seenUrlsRef = useRef<Set<string>>(new Set());
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -52,68 +50,45 @@ export function SearchScreen() {
     };
   }, []);
 
-  const executeSearch = useCallback(async (rawQuery: string, targetPage = 1, append = false) => {
-    const query = rawQuery.trim();
-    if (!query) return;
+  const executeSearch = useCallback(
+    async (rawQuery: string, srcFilter: SourceFilter, onlyManga: boolean) => {
+      const query = rawQuery.trim();
+      if (!query) return;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    if (append) {
-      setLoadingMore(true);
-    } else {
       setActiveQuery(query);
       setLoading(true);
       setError(null);
       Keyboard.dismiss();
       void addRecentSearch(query).then(setRecentSearches);
-    }
 
-    try {
-      const result = await searchManga(query, targetPage, controller.signal);
-      if (append) {
-        setItems((prev) => {
-          const next = [...prev];
-          for (const item of result.items) {
-            const norm = normalizeUrl(item.url);
-            if (!seenUrlsRef.current.has(norm)) {
-              seenUrlsRef.current.add(norm);
-              next.push(item);
-            }
-          }
-          return next;
-        });
-      } else {
-        const nextSet = new Set<string>();
-        const deduped: MangaCardItem[] = [];
-        for (const item of result.items) {
-          const norm = normalizeUrl(item.url);
-          if (!nextSet.has(norm)) {
-            nextSet.add(norm);
-            deduped.push(item);
-          }
+      try {
+        const results = await searchAllSources(query, srcFilter, onlyManga, controller.signal);
+        setItems(results);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : 'ค้นหาไม่สำเร็จ');
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
-        seenUrlsRef.current = nextSet;
-        setItems(deduped);
       }
-      setPage(result.page);
-      setHasNextPage(result.hasNextPage);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      const msg = err instanceof Error ? err.message : 'ค้นหาไม่สำเร็จ';
-      if (!append) setError(msg);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-        setLoadingMore(false);
-      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeQuery) {
+      void executeSearch(activeQuery, selectedSource, mangaOnly);
     }
-  }, []);
+  }, [selectedSource, mangaOnly, activeQuery, executeSearch]);
 
   const handleSubmit = () => {
     if (input.trim()) {
-      void executeSearch(input, 1, false);
+      void executeSearch(input, selectedSource, mangaOnly);
     }
   };
 
@@ -123,16 +98,7 @@ export function SearchScreen() {
     setActiveQuery('');
     setItems([]);
     setError(null);
-    setHasNextPage(false);
-    setPage(1);
     setLoading(false);
-    setLoadingMore(false);
-  };
-
-  const handleLoadMore = () => {
-    if (!loading && !loadingMore && hasNextPage && activeQuery) {
-      void executeSearch(activeQuery, page + 1, true);
-    }
   };
 
   const handleClearRecent = async () => {
@@ -140,22 +106,25 @@ export function SearchScreen() {
     setRecentSearches([]);
   };
 
+  const handlePressCard = useCallback(
+    (item: MangaCardItem) => {
+      navigation.navigate('MangaDetail', {
+        seriesUrl: item.url,
+        initialTitle: item.title,
+        initialCover: item.coverUrl,
+        initialLinks: item.linkedSources,
+      });
+    },
+    [navigation]
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: MangaCardItem }) => (
       <View style={styles.gridItem}>
-        <MangaCard
-          item={item}
-          onPress={() =>
-            navigation.navigate('MangaDetail', {
-              seriesUrl: item.url,
-              initialTitle: item.title,
-              initialCover: item.coverUrl,
-            })
-          }
-        />
+        <MangaCard item={item} onPressItem={handlePressCard} />
       </View>
     ),
-    [navigation]
+    [handlePressCard]
   );
 
   const showIdleState = !activeQuery && !loading && !error;
@@ -163,7 +132,22 @@ export function SearchScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.searchHeader}>
-        <Text style={styles.headerTitle}>ค้นหาการ์ตูน</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.headerTitle}>ค้นหาการ์ตูน</Text>
+          <Pressable
+            onPress={() => setMangaOnly((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.togglePill,
+              mangaOnly && styles.togglePillActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.toggleText, mangaOnly && styles.toggleTextActive]}>
+              {mangaOnly ? 'เฉพาะมังงะ' : 'ทั้งหมด'}
+            </Text>
+          </Pressable>
+        </View>
+
         <View style={styles.searchBar}>
           <Ionicons name="search" size={18} color={COLORS.textMuted} />
           <TextInput
@@ -183,6 +167,51 @@ export function SearchScreen() {
             </Pressable>
           ) : null}
         </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sourceBar}
+        >
+          <Pressable
+            onPress={() => setSelectedSource('all')}
+            style={[
+              styles.sourceChip,
+              selectedSource === 'all' && styles.sourceChipActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                selectedSource === 'all' && styles.sourceChipTextActive,
+              ]}
+            >
+              รวม 5 เว็บ
+            </Text>
+          </Pressable>
+          {SOURCES.map((src) => {
+            const active = selectedSource === src.id;
+            return (
+              <Pressable
+                key={src.id}
+                onPress={() => setSelectedSource(src.id)}
+                style={[
+                  styles.sourceChip,
+                  active && { backgroundColor: src.badgeColor, borderColor: src.badgeColor },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sourceChipText,
+                    active && styles.sourceChipTextActive,
+                  ]}
+                >
+                  {src.shortName}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {showIdleState ? (
@@ -201,7 +230,7 @@ export function SearchScreen() {
                     key={term}
                     onPress={() => {
                       setInput(term);
-                      void executeSearch(term, 1, false);
+                      void executeSearch(term, selectedSource, mangaOnly);
                     }}
                     style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
                   >
@@ -215,14 +244,17 @@ export function SearchScreen() {
 
           <EmptyView
             icon="search-outline"
-            title="ค้นหาจากคลัง Go-Manga"
-            subtitle="ลองพิมพ์คำเช่น เกิดใหม่, Solo, จอมเวท หรือชื่อเรื่องที่ต้องการ"
+            title="ค้นหาพร้อมกันทั้ง 5 เว็บ"
+            subtitle="ลองพิมพ์ Kagurabachi, One Punch, Blue Lock หรือคำภาษาไทย — เรื่องเดียวกันจะถูกรวมให้อัตโนมัติ"
           />
         </View>
       ) : loading ? (
         <LoadingView message={`กำลังค้นหา "${activeQuery}"...`} />
       ) : error && items.length === 0 ? (
-        <ErrorView message={error} onRetry={() => void executeSearch(activeQuery, 1, false)} />
+        <ErrorView
+          message={error}
+          onRetry={() => void executeSearch(activeQuery, selectedSource, mangaOnly)}
+        />
       ) : (
         <FlatList
           data={items}
@@ -231,8 +263,11 @@ export function SearchScreen() {
           renderItem={renderItem}
           columnWrapperStyle={styles.row}
           contentContainerStyle={[styles.listContent, items.length === 0 && styles.emptyContent]}
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.5}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews
           ListHeaderComponent={
             items.length > 0 ? (
               <Text style={styles.resultMeta}>
@@ -244,16 +279,12 @@ export function SearchScreen() {
             <EmptyView
               icon="sad-outline"
               title="ไม่พบเรื่องที่ตรงกัน"
-              subtitle={`ไม่มีผลลัพธ์สำหรับ "${activeQuery}" ลองใช้คำค้นที่สั้นลง`}
+              subtitle={
+                mangaOnly
+                  ? `ไม่มีผลลัพธ์มังงะสำหรับ "${activeQuery}" ลองสลับเป็น "ทั้งหมด"`
+                  : `ไม่มีผลลัพธ์สำหรับ "${activeQuery}" ลองใช้คำค้นที่สั้นลง`
+              }
             />
-          }
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.footerLoader}>
-                <ActivityIndicator size="small" color={COLORS.accent} />
-                <Text style={styles.footerText}>กำลังโหลดเพิ่มเติม...</Text>
-              </View>
-            ) : undefined
           }
         />
       )}
@@ -269,15 +300,40 @@ const styles = StyleSheet.create({
   searchHeader: {
     paddingHorizontal: 14,
     paddingTop: 8,
-    paddingBottom: 12,
+    paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.border,
     gap: 10,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   headerTitle: {
     color: COLORS.text,
     fontSize: 20,
     fontWeight: '800',
+  },
+  togglePill: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  togglePillActive: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  toggleText: {
+    color: COLORS.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  toggleTextActive: {
+    color: COLORS.bg,
   },
   searchBar: {
     flexDirection: 'row',
@@ -295,6 +351,29 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 14.5,
     paddingVertical: 0,
+  },
+  sourceBar: {
+    gap: 6,
+  },
+  sourceChip: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  sourceChipActive: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  sourceChipText: {
+    color: COLORS.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  sourceChipTextActive: {
+    color: '#0B0D12',
   },
   idleContainer: {
     flex: 1,
@@ -358,17 +437,6 @@ const styles = StyleSheet.create({
   gridItem: {
     flex: 1,
     maxWidth: '50%',
-  },
-  footerLoader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 18,
-  },
-  footerText: {
-    color: COLORS.textSecondary,
-    fontSize: 12.5,
   },
   pressed: {
     opacity: 0.78,

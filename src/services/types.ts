@@ -1,3 +1,13 @@
+import type { SourceId } from './sources';
+
+export interface LinkedSeriesRef {
+  sourceId: SourceId;
+  seriesUrl: string;
+  title: string;
+  latestChapter?: string;
+  coverUrl?: string;
+}
+
 export interface RecentChapterRef {
   chapterLabel: string;
   url: string;
@@ -5,6 +15,7 @@ export interface RecentChapterRef {
 
 export interface MangaCardItem {
   id: string;
+  sourceId: SourceId;
   title: string;
   url: string;
   coverUrl: string;
@@ -12,6 +23,8 @@ export interface MangaCardItem {
   chapterLabel: string;
   rating?: string;
   isChapterLink: boolean;
+  canonicalKey?: string;
+  linkedSources?: LinkedSeriesRef[];
   extraChaptersCount?: number;
   recentChapters?: RecentChapterRef[];
 }
@@ -31,6 +44,7 @@ export interface ChapterSummary {
 }
 
 export interface MangaDetail {
+  sourceId: SourceId;
   seriesUrl: string;
   title: string;
   altTitles: string;
@@ -53,9 +67,11 @@ export interface ChapterSource {
 }
 
 export interface ChapterData {
+  sourceId: SourceId;
   chapterUrl: string;
   title: string;
   chapterLabel: string;
+  chapterNum?: string;
   seriesUrl: string | null;
   seriesTitle: string;
   prevUrl: string | null;
@@ -64,20 +80,50 @@ export interface ChapterData {
   sources: ChapterSource[];
 }
 
+export interface ChapterMirror {
+  sourceId: SourceId;
+  sourceName: string;
+  url: string;
+  title: string;
+  date: string;
+}
+
+export interface SyncedChapter {
+  key: string;
+  numericOrder: number;
+  label: string;
+  date: string;
+  mirrors: ChapterMirror[];
+}
+
+export interface LinkedSeriesRecord {
+  canonicalKey: string;
+  displayTitle: string;
+  links: LinkedSeriesRef[];
+  updatedAt: number;
+}
+
 export interface BookmarkItem {
+  canonicalKey?: string;
+  sourceId?: SourceId;
   seriesUrl: string;
   title: string;
   coverUrl: string;
   type: string;
+  linkedSources?: LinkedSeriesRef[];
   addedAt: number;
 }
 
 export interface HistoryItem {
   seriesKey: string;
+  canonicalKey?: string;
+  sourceId?: SourceId;
   seriesUrl: string | null;
   seriesTitle: string;
   chapterUrl: string;
   chapterLabel: string;
+  chapterNum?: string;
   coverUrl: string;
+  linkedSources?: LinkedSeriesRef[];
   readAt: number;
 }

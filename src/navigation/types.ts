@@ -1,4 +1,6 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { SourceId } from '../services/sources';
+import type { ChapterMirror, LinkedSeriesRef, SyncedChapter } from '../services/types';
 
 export type MainTabParamList = {
   Home: undefined;
@@ -13,13 +15,19 @@ export type RootStackParamList = {
     resolveFromChapterUrl?: string;
     initialTitle?: string;
     initialCover?: string;
+    initialLinks?: LinkedSeriesRef[];
   };
   Reader: {
     chapterUrl: string;
     title?: string;
     chapterLabel?: string;
+    chapterNum?: string;
     coverUrl?: string;
     seriesUrl?: string;
     seriesTitle?: string;
+    canonicalKey?: string;
+    sourceId?: SourceId;
+    chapterMirrors?: ChapterMirror[];
+    syncedChapters?: SyncedChapter[];
   };
 };

@@ -1,3 +1,5 @@
+import { detectSourceFromUrl, type SourceId } from './sources';
+import { normalizeChapterNumber } from './seriesMatcher';
 import type {
   ChapterData,
   ChapterSource,
@@ -77,7 +79,6 @@ export function normalizeUrl(url: string): string {
 
 function getAttrValue(tag: string, attrName: string): string {
   const escaped = attrName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // Matches double-quoted, single-quoted, or unquoted attribute values.
   const regex = new RegExp(
     `\\b${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + '`' + `]+))`,
     'i'
@@ -85,8 +86,15 @@ function getAttrValue(tag: string, attrName: string): string {
   const match = tag.match(regex);
   if (!match) return '';
   const raw = match[1] ?? match[2] ?? match[3] ?? '';
-  // Unquoted URLs ending right before "/>" may carry a trailing slash in naive regexes.
-  return decodeHtmlEntities(raw.replace(/\/+$/, (suffix) => (raw.startsWith('http') && tag.endsWith('/>') && raw === match[3] ? suffix.slice(0, 0) : suffix)).trim());
+  return decodeHtmlEntities(
+    raw
+      .replace(/\/+$/, (suffix) =>
+        raw.startsWith('http') && tag.endsWith('/>') && raw === match[3]
+          ? suffix.slice(0, 0)
+          : suffix
+      )
+      .trim()
+  );
 }
 
 export function extractImgSrc(imgTag: string): string {
@@ -105,42 +113,62 @@ function cleanText(raw?: string): string {
   return raw ? stripHtmlTags(raw).replace(/\s+/g, ' ').trim() : '';
 }
 
-function extractPagination(body: string, currentPage: number): { hasNextPage: boolean; maxPage: number } {
+function extractPagination(
+  body: string,
+  currentPage: number
+): { hasNextPage: boolean; maxPage: number } {
   const pagMatch = body.match(/<div\s+class="[^"]*\bpagination\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-  if (!pagMatch) {
-    return { hasNextPage: false, maxPage: currentPage };
-  }
-  const block = pagMatch[1];
-  const hasNextPage = /class="[^"]*\bnext\b[^"]*"/i.test(block);
-  let maxPage = currentPage;
-  const pageMatches = block.matchAll(/page-numbers[^>]*>([\d,\s]+)</gi);
-  for (const m of pageMatches) {
-    const parsed = Number.parseInt(m[1].replace(/[,\s]/g, ''), 10);
-    if (Number.isFinite(parsed) && parsed > maxPage) {
-      maxPage = parsed;
+  if (pagMatch) {
+    const block = pagMatch[1];
+    const hasNextPage = /class="[^"]*\bnext\b[^"]*"/i.test(block);
+    let maxPage = currentPage;
+    const pageMatches = block.matchAll(/page-numbers[^>]*>([\d,\s]+)</gi);
+    for (const m of pageMatches) {
+      const parsed = Number.parseInt(m[1].replace(/[,\s]/g, ''), 10);
+      if (Number.isFinite(parsed) && parsed > maxPage) {
+        maxPage = parsed;
+      }
     }
+    return { hasNextPage, maxPage };
   }
-  return { hasNextPage, maxPage };
+
+  const hpageMatch = body.match(/<div\s+class="[^"]*\bhpage\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+  if (hpageMatch) {
+    const block = hpageMatch[1];
+    const hasNextPage =
+      /class="[^"]*\br\b[^"]*"/i.test(block) ||
+      /rel=["']next["']/i.test(block) ||
+      /หน้าถัดไป|ถัดไป|\bNext\b/i.test(block);
+    return {
+      hasNextPage,
+      maxPage: hasNextPage ? currentPage + 1 : currentPage,
+    };
+  }
+
+  return { hasNextPage: false, maxPage: currentPage };
 }
 
 export function parseCardList(
   html: string,
-  source: 'author' | 'search',
-  page: number
+  source: 'author' | 'search' | 'catalog',
+  page: number,
+  sourceId: SourceId = 'gomanga'
 ): PaginatedCards {
   const body = extractBody(html);
-  const startIdx = body.indexOf('postbody');
+  const listUpdIdx = body.indexOf('listupd');
+  const startIdx = listUpdIdx !== -1 ? listUpdIdx : body.indexOf('postbody');
   const slicedFromStart = startIdx === -1 ? body : body.slice(startIdx);
 
-  const pagIdx = slicedFromStart.search(/<div\s+class="[^"]*\bpagination\b/i);
+  const pagIdx = slicedFromStart.search(/<div\s+class="[^"]*\b(?:pagination|hpage)\b/i);
   const sidebarIdx = slicedFromStart.search(/id=["']sidebar["']/i);
   const footerIdx = slicedFromStart.search(/id=["']footer["']/i);
   const endCandidates = [pagIdx, sidebarIdx, footerIdx].filter((n) => n !== -1);
   const endIdx = endCandidates.length > 0 ? Math.min(...endCandidates) : slicedFromStart.length;
 
   const listRegion = slicedFromStart.slice(0, endIdx);
-  const blocks = listRegion.split(/<div\s+class="bs"\s*>/i).slice(1);
+  const blocks = listRegion.split(/<div\s+class="bs(?:\s+[^"]*)?"\s*>/i).slice(1);
 
+  const isChapterLink = source === 'author';
   const items: MangaCardItem[] = [];
   for (const block of blocks) {
     const anchorMatch = block.match(/<a\b[^>]*>/i);
@@ -156,7 +184,9 @@ export function parseCardList(
     const imgMatch = block.match(/<img\b[^>]*>/i);
     const coverUrl = imgMatch ? extractImgSrc(imgMatch[0]) : '';
 
-    const typeMatch = block.match(/<span\s+class="(?:type|typename)\s+[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+    const typeMatch = block.match(
+      /<span\s+class="(?:type|typename)\s+[^"]*"[^>]*>([\s\S]*?)<\/span>/i
+    );
     const type = cleanText(typeMatch?.[1]);
 
     const epMatch = block.match(/<div\s+class="epxs"[^>]*>([\s\S]*?)<\/div>/i);
@@ -166,14 +196,26 @@ export function parseCardList(
     const rating = cleanText(ratingMatch?.[1]) || undefined;
 
     items.push({
-      id: url,
+      id: `${sourceId}:${url}`,
+      sourceId,
       title,
       url,
       coverUrl,
       type,
       chapterLabel,
       rating,
-      isChapterLink: source === 'author',
+      isChapterLink,
+      linkedSources: isChapterLink
+        ? undefined
+        : [
+            {
+              sourceId,
+              seriesUrl: url,
+              title,
+              latestChapter: chapterLabel || undefined,
+              coverUrl: coverUrl || undefined,
+            },
+          ],
     });
   }
 
@@ -215,8 +257,76 @@ export function groupUpdatesBySeries(items: MangaCardItem[]): MangaCardItem[] {
   });
 }
 
-export function parseMangaDetail(html: string, seriesUrl: string): MangaDetail {
+export function parseAjaxSearchJson(
+  json: unknown,
+  sourceId: SourceId,
+  mangaOnly: boolean
+): MangaCardItem[] {
+  const root = json as {
+    series?: Array<{
+      all?: Array<{
+        post_title?: string;
+        post_link?: string;
+        post_image?: string;
+        post_type?: string;
+        post_latest?: string;
+      }>;
+    }>;
+  };
+  const all = root?.series?.[0]?.all;
+  if (!Array.isArray(all)) return [];
+
+  const items: MangaCardItem[] = [];
+  for (const raw of all) {
+    const url = (raw.post_link ?? '').trim();
+    const title = decodeHtmlEntities(raw.post_title ?? '').replace(/\s+/g, ' ').trim();
+    if (!url || !title || !/^https?:\/\//i.test(url)) continue;
+
+    const type = decodeHtmlEntities(raw.post_type ?? '').trim();
+    if (mangaOnly) {
+      const lowerType = type.toLowerCase();
+      const allowUntypedSlowManga = sourceId === 'slowmanga' && !lowerType;
+      if (lowerType !== 'manga' && !allowUntypedSlowManga) continue;
+    }
+
+    const coverUrl = (raw.post_image ?? '').trim();
+    const rawLatest = decodeHtmlEntities(raw.post_latest ?? '').trim();
+    const chapterLabel = rawLatest
+      ? /ตอน|ch/i.test(rawLatest)
+        ? rawLatest
+        : `ตอนที่ ${rawLatest}`
+      : '';
+
+    items.push({
+      id: `${sourceId}:${url}`,
+      sourceId,
+      title,
+      url,
+      coverUrl,
+      type,
+      chapterLabel,
+      isChapterLink: false,
+      linkedSources: [
+        {
+          sourceId,
+          seriesUrl: url,
+          title,
+          latestChapter: chapterLabel || undefined,
+          coverUrl: coverUrl || undefined,
+        },
+      ],
+    });
+  }
+  return items;
+}
+
+export function parseMangaDetail(
+  html: string,
+  seriesUrl: string,
+  sourceId?: SourceId
+): MangaDetail {
   const body = extractBody(html);
+  const resolvedSourceId = sourceId ?? detectSourceFromUrl(seriesUrl).id;
 
   const titleMatch = body.match(/<h1[^>]*class="[^"]*entry-title[^"]*"[^>]*>([\s\S]*?)<\/h1>/i);
   const title = cleanText(titleMatch?.[1]);
@@ -247,6 +357,24 @@ export function parseMangaDetail(html: string, seriesUrl: string): MangaDetail {
         if (key && value && value !== '?') {
           info[key] = value;
         }
+      }
+    }
+  }
+
+  // Fallback / supplement for Themesia tsinfo (.imptdt) layout (darkmanga, singmanga, slowmanga).
+  const tsinfoStart = body.search(/class=["'][^"']*\btsinfo\b/i);
+  if (tsinfoStart !== -1) {
+    const tsSlice = body.slice(tsinfoStart, tsinfoStart + 4000);
+    const items = tsSlice.matchAll(/<div\s+class="imptdt"[^>]*>([\s\S]*?)<\/div>/gi);
+    for (const m of items) {
+      const inner = m[1];
+      const valMatch = inner.match(/<(?:i|a|span)[^>]*>([\s\S]*?)<\/(?:i|a|span)>/i);
+      if (!valMatch) continue;
+      const val = cleanText(valMatch[1]);
+      const keyPart = inner.slice(0, inner.indexOf(valMatch[0]));
+      const key = cleanText(keyPart);
+      if (key && val && val !== '?' && !(key in info)) {
+        info[key] = val;
       }
     }
   }
@@ -285,17 +413,18 @@ export function parseMangaDetail(html: string, seriesUrl: string): MangaDetail {
   }
 
   return {
+    sourceId: resolvedSourceId,
     seriesUrl,
     title,
     altTitles,
     coverUrl,
     rating,
     synopsis,
-    status: info['สถานะ'] ?? '',
-    type: info['ประเภท'] ?? '',
-    released: info['วันที่ปล่อย'] ?? '',
-    author: info['นักเขียน'] ?? '',
-    artist: info['นักวาด'] ?? '',
+    status: info['สถานะ'] ?? info['Status'] ?? '',
+    type: info['ประเภท'] ?? info['Type'] ?? '',
+    released: info['วันที่ปล่อย'] ?? info['กำหนดปล่อย'] ?? info['Released'] ?? '',
+    author: info['นักเขียน'] ?? info['ผู้แต่ง'] ?? info['Author'] ?? '',
+    artist: info['นักวาด'] ?? info['Artist'] ?? '',
     genres,
     info,
     chapters,
@@ -305,15 +434,22 @@ export function parseMangaDetail(html: string, seriesUrl: string): MangaDetail {
 function isValidPageImageUrl(url: string): boolean {
   if (!url || !/^https?:\/\//i.test(url)) return false;
   const lower = url.toLowerCase();
-  if (lower.includes('readerarea.svg') || lower.includes('loader.svg') || lower.includes('loading.gif')) {
+  if (
+    lower.includes('readerarea.svg') ||
+    lower.includes('loader.svg') ||
+    lower.includes('loading.gif')
+  ) {
     return false;
   }
   return true;
 }
 
 function extractChapterLabel(title: string): string {
-  const match = title.match(/ตอนที่\s*[\d.,-]+/);
-  return match ? match[0].trim() : title;
+  const thaiMatch = title.match(/ตอนที่\s*[\d.,-]+/);
+  if (thaiMatch) return thaiMatch[0].trim();
+  const numMatch = title.match(/(?:ch(?:apter)?\.?\s*|\s)(\d+(?:\.\d+)?)\s*(?:แปลไทย)?$/i);
+  if (numMatch) return `ตอนที่ ${numMatch[1]}`;
+  return title;
 }
 
 interface RawTsReader {
@@ -323,8 +459,13 @@ interface RawTsReader {
   sources?: { source?: string; images?: unknown[] }[];
 }
 
-export function parseChapter(html: string, chapterUrl: string): ChapterData {
+export function parseChapter(
+  html: string,
+  chapterUrl: string,
+  sourceId?: SourceId
+): ChapterData {
   const body = extractBody(html);
+  const resolvedSourceId = sourceId ?? detectSourceFromUrl(chapterUrl).id;
 
   const titleMatch = body.match(/<h1[^>]*class="[^"]*entry-title[^"]*"[^>]*>([\s\S]*?)<\/h1>/i);
   const title = cleanText(titleMatch?.[1]);
@@ -341,8 +482,14 @@ export function parseChapter(html: string, chapterUrl: string): ChapterData {
   if (tsMatch) {
     try {
       const parsed = JSON.parse(tsMatch[1]) as RawTsReader;
-      prevUrl = typeof parsed.prevUrl === 'string' && parsed.prevUrl.trim() ? parsed.prevUrl.trim() : null;
-      nextUrl = typeof parsed.nextUrl === 'string' && parsed.nextUrl.trim() ? parsed.nextUrl.trim() : null;
+      prevUrl =
+        typeof parsed.prevUrl === 'string' && parsed.prevUrl.trim()
+          ? parsed.prevUrl.trim()
+          : null;
+      nextUrl =
+        typeof parsed.nextUrl === 'string' && parsed.nextUrl.trim()
+          ? parsed.nextUrl.trim()
+          : null;
       if (Array.isArray(parsed.sources)) {
         for (const s of parsed.sources) {
           const imgs = Array.isArray(s.images)
@@ -353,7 +500,10 @@ export function parseChapter(html: string, chapterUrl: string): ChapterData {
             : [];
           if (imgs.length > 0) {
             sources.push({
-              source: typeof s.source === 'string' && s.source.trim() ? s.source.trim() : `Server ${sources.length + 1}`,
+              source:
+                typeof s.source === 'string' && s.source.trim()
+                  ? s.source.trim()
+                  : `Server ${sources.length + 1}`,
               images: imgs,
             });
           }
@@ -384,10 +534,15 @@ export function parseChapter(html: string, chapterUrl: string): ChapterData {
     }
   }
 
+  const chapterLabel = extractChapterLabel(title);
+  const chapterNum = normalizeChapterNumber(undefined, chapterLabel || title) || undefined;
+
   return {
+    sourceId: resolvedSourceId,
     chapterUrl,
     title,
-    chapterLabel: extractChapterLabel(title),
+    chapterLabel,
+    chapterNum,
     seriesUrl,
     seriesTitle,
     prevUrl,

@@ -40,5 +40,7 @@ yarn-error.*
 /ios
 /android
 
-# compiled scraper tests
+# built APKs & temporary test/export dirs
+*.apk
 .tmp-test/
+.tmp-export/

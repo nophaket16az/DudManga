@@ -6,6 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
+import { detectSourceFromUrl, getSourceById } from '../services/sources';
 import {
   clearHistory,
   getBookmarks,
@@ -57,10 +58,13 @@ export function LibraryScreen() {
         style: 'destructive',
         onPress: () => {
           void toggleBookmark({
+            canonicalKey: item.canonicalKey,
+            sourceId: item.sourceId,
             seriesUrl: item.seriesUrl,
             title: item.title,
             coverUrl: item.coverUrl,
             type: item.type,
+            linkedSources: item.linkedSources,
           }).then(() => loadData());
         },
       },
@@ -80,6 +84,34 @@ export function LibraryScreen() {
       },
     ]);
   };
+
+  const handlePressBookmark = useCallback(
+    (card: { url: string; title: string; coverUrl: string; linkedSources?: BookmarkItem['linkedSources'] }) => {
+      navigation.navigate('MangaDetail', {
+        seriesUrl: card.url,
+        initialTitle: card.title,
+        initialCover: card.coverUrl,
+        initialLinks: card.linkedSources,
+      });
+    },
+    [navigation]
+  );
+
+  const handleLongPressBookmark = useCallback(
+    (card: { url: string; title: string; coverUrl: string; type: string; canonicalKey?: string; sourceId?: BookmarkItem['sourceId']; linkedSources?: BookmarkItem['linkedSources'] }) => {
+      handleRemoveBookmark({
+        seriesUrl: card.url,
+        title: card.title,
+        coverUrl: card.coverUrl,
+        type: card.type,
+        canonicalKey: card.canonicalKey,
+        sourceId: card.sourceId,
+        linkedSources: card.linkedSources,
+        addedAt: 0,
+      });
+    },
+    []
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -126,36 +158,41 @@ export function LibraryScreen() {
         <FlatList
           key="bookmarks-grid"
           data={bookmarks}
-          keyExtractor={(item) => item.seriesUrl}
+          keyExtractor={(item) => item.canonicalKey || item.seriesUrl}
           numColumns={2}
           columnWrapperStyle={styles.row}
           contentContainerStyle={[
             styles.gridContent,
             bookmarks.length === 0 && styles.emptyContent,
           ]}
-          renderItem={({ item }) => (
-            <View style={styles.gridItem}>
-              <MangaCard
-                item={{
-                  id: item.seriesUrl,
-                  title: item.title,
-                  url: item.seriesUrl,
-                  coverUrl: item.coverUrl,
-                  type: item.type,
-                  chapterLabel: 'บุ๊กมาร์กแล้ว',
-                  isChapterLink: false,
-                }}
-                onPress={() =>
-                  navigation.navigate('MangaDetail', {
-                    seriesUrl: item.seriesUrl,
-                    initialTitle: item.title,
-                    initialCover: item.coverUrl,
-                  })
-                }
-                onLongPress={() => handleRemoveBookmark(item)}
-              />
-            </View>
-          )}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews
+          renderItem={({ item }) => {
+            const sourceId = item.sourceId ?? detectSourceFromUrl(item.seriesUrl).id;
+            return (
+              <View style={styles.gridItem}>
+                <MangaCard
+                  item={{
+                    id: item.canonicalKey || item.seriesUrl,
+                    sourceId,
+                    title: item.title,
+                    url: item.seriesUrl,
+                    coverUrl: item.coverUrl,
+                    type: item.type,
+                    chapterLabel: 'บุ๊กมาร์กแล้ว',
+                    isChapterLink: false,
+                    canonicalKey: item.canonicalKey,
+                    linkedSources: item.linkedSources,
+                  }}
+                  onPressItem={handlePressBookmark}
+                  onLongPressItem={handleLongPressBookmark}
+                />
+              </View>
+            );
+          }}
           ListEmptyComponent={
             <EmptyView
               icon="bookmark-outline"
@@ -173,64 +210,76 @@ export function LibraryScreen() {
             styles.historyContent,
             history.length === 0 && styles.emptyContent,
           ]}
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() =>
-                navigation.navigate('Reader', {
-                  chapterUrl: item.chapterUrl,
-                  title: item.seriesTitle,
-                  chapterLabel: item.chapterLabel,
-                  coverUrl: item.coverUrl,
-                  seriesUrl: item.seriesUrl ?? undefined,
-                  seriesTitle: item.seriesTitle,
-                })
-              }
-              style={({ pressed }) => [styles.historyRow, pressed && styles.pressed]}
-            >
-              {item.coverUrl ? (
-                <Image
-                  source={{ uri: item.coverUrl }}
-                  style={styles.historyCover}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                />
-              ) : (
-                <View style={[styles.historyCover, styles.coverFallback]}>
-                  <Ionicons name="book-outline" size={20} color={COLORS.textMuted} />
-                </View>
-              )}
-
-              <View style={styles.historyInfo}>
-                <Text style={styles.historyTitle} numberOfLines={2}>
-                  {item.seriesTitle}
-                </Text>
-                <View style={styles.historyMetaRow}>
-                  <View style={styles.chapterPill}>
-                    <Text style={styles.chapterPillText} numberOfLines={1}>
-                      {item.chapterLabel || 'อ่านต่อ'}
-                    </Text>
-                  </View>
-                  <Text style={styles.historyTime}>{formatRelativeTime(item.readAt)}</Text>
-                </View>
-              </View>
-
+          renderItem={({ item }) => {
+            const cfg = getSourceById(
+              item.sourceId ?? detectSourceFromUrl(item.chapterUrl).id
+            );
+            return (
               <Pressable
-                hitSlop={10}
-                onPress={(e) => {
-                  e.stopPropagation?.();
-                  navigation.navigate('MangaDetail', {
+                onPress={() =>
+                  navigation.navigate('Reader', {
+                    chapterUrl: item.chapterUrl,
+                    title: item.seriesTitle,
+                    chapterLabel: item.chapterLabel,
+                    chapterNum: item.chapterNum,
+                    coverUrl: item.coverUrl,
                     seriesUrl: item.seriesUrl ?? undefined,
-                    resolveFromChapterUrl: item.seriesUrl ? undefined : item.chapterUrl,
-                    initialTitle: item.seriesTitle,
-                    initialCover: item.coverUrl,
-                  });
-                }}
-                style={styles.detailIconBtn}
+                    seriesTitle: item.seriesTitle,
+                    canonicalKey: item.canonicalKey,
+                    sourceId: item.sourceId,
+                  })
+                }
+                style={({ pressed }) => [styles.historyRow, pressed && styles.pressed]}
               >
-                <Ionicons name="list-outline" size={20} color={COLORS.textSecondary} />
+                {item.coverUrl ? (
+                  <Image
+                    source={{ uri: item.coverUrl }}
+                    style={styles.historyCover}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
+                ) : (
+                  <View style={[styles.historyCover, styles.coverFallback]}>
+                    <Ionicons name="book-outline" size={20} color={COLORS.textMuted} />
+                  </View>
+                )}
+
+                <View style={styles.historyInfo}>
+                  <Text style={styles.historyTitle} numberOfLines={2}>
+                    {item.seriesTitle}
+                  </Text>
+                  <View style={styles.historyMetaRow}>
+                    <View style={[styles.sourceTag, { backgroundColor: cfg.badgeColor }]}>
+                      <Text style={styles.sourceTagText}>{cfg.shortName}</Text>
+                    </View>
+                    <View style={styles.chapterPill}>
+                      <Text style={styles.chapterPillText} numberOfLines={1}>
+                        {item.chapterLabel || 'อ่านต่อ'}
+                      </Text>
+                    </View>
+                    <Text style={styles.historyTime}>{formatRelativeTime(item.readAt)}</Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  hitSlop={10}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    navigation.navigate('MangaDetail', {
+                      seriesUrl: item.seriesUrl ?? undefined,
+                      resolveFromChapterUrl: item.seriesUrl ? undefined : item.chapterUrl,
+                      initialTitle: item.seriesTitle,
+                      initialCover: item.coverUrl,
+                      initialLinks: item.linkedSources,
+                    });
+                  }}
+                  style={styles.detailIconBtn}
+                >
+                  <Ionicons name="list-outline" size={20} color={COLORS.textSecondary} />
+                </Pressable>
               </Pressable>
-            </Pressable>
-          )}
+            );
+          }}
           ListEmptyComponent={
             <EmptyView
               icon="time-outline"
@@ -351,8 +400,18 @@ const styles = StyleSheet.create({
   historyMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     flexWrap: 'wrap',
+  },
+  sourceTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  sourceTagText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
   },
   chapterPill: {
     backgroundColor: COLORS.accentSoft,

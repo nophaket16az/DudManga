@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,181 +15,283 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
-import { fetchAuthorUpdates } from '../services/gomanga';
-import { groupUpdatesBySeries, normalizeUrl } from '../services/parser';
+import { fetchAggregatedCatalog } from '../services/gomanga';
+import { mergeSeriesCardsAcrossSources } from '../services/seriesMatcher';
+import { SOURCES, type SourceFilter } from '../services/sources';
+import {
+  checkForAppUpdate,
+  getUpdateUrl,
+  type UpdateInfo,
+} from '../services/updater';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { MangaCard } from '../components/MangaCard';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
+import { UpdateModal } from '../components/UpdateModal';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
+
+const AUTO_REFRESH_MS = 2 * 60 * 1000;
+
+function formatTimeHHMM(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
 export function HomeScreen() {
   const navigation = useNavigation<NavProp>();
 
-  const [rawItems, setRawItems] = useState<MangaCardItem[]>([]);
+  const [selectedSource, setSelectedSource] = useState<SourceFilter>('all');
+  const [mangaOnly, setMangaOnly] = useState(true);
+
+  const [items, setItems] = useState<MangaCardItem[]>([]);
   const [page, setPage] = useState(1);
-  const [maxPage, setMaxPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
-  const [groupSeries, setGroupSeries] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const seenUrlsRef = useRef<Set<string>>(new Set());
+  const [updateModalVisible, setUpdateModalVisible] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+
   const isFetchingRef = useRef(false);
+  const lastFetchedRef = useRef<number>(0);
 
-  const loadPage = useCallback(async (targetPage: number, mode: 'initial' | 'refresh' | 'more') => {
-    if (isFetchingRef.current && mode === 'more') return;
-    isFetchingRef.current = true;
+  const loadPage = useCallback(
+    async (
+      targetPage: number,
+      mode: 'initial' | 'refresh' | 'more',
+      srcFilter: SourceFilter,
+      onlyManga: boolean
+    ) => {
+      if (isFetchingRef.current && mode === 'more') return;
+      isFetchingRef.current = true;
 
-    if (mode === 'initial') {
-      setLoading(true);
-      setError(null);
-    } else if (mode === 'refresh') {
-      setRefreshing(true);
-      setError(null);
-    } else {
-      setLoadingMore(true);
-    }
-
-    try {
-      const result = await fetchAuthorUpdates(targetPage);
-      if (mode === 'initial' || mode === 'refresh') {
-        const nextSet = new Set<string>();
-        const deduped: MangaCardItem[] = [];
-        for (const item of result.items) {
-          const norm = normalizeUrl(item.url);
-          if (!nextSet.has(norm)) {
-            nextSet.add(norm);
-            deduped.push(item);
-          }
-        }
-        seenUrlsRef.current = nextSet;
-        setRawItems(deduped);
+      if (mode === 'initial') {
+        setLoading(true);
+        setError(null);
+      } else if (mode === 'refresh') {
+        setRefreshing(true);
+        setError(null);
       } else {
-        setRawItems((prev) => {
-          const next = [...prev];
-          for (const item of result.items) {
-            const norm = normalizeUrl(item.url);
-            if (!seenUrlsRef.current.has(norm)) {
-              seenUrlsRef.current.add(norm);
-              next.push(item);
-            }
-          }
-          return next;
-        });
+        setLoadingMore(true);
       }
-      setPage(result.page);
-      setMaxPage(result.maxPage);
-      setHasNextPage(result.hasNextPage);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'โหลดข้อมูลไม่สำเร็จ';
-      if (mode === 'initial' || mode === 'refresh') {
-        setError(message);
+
+      try {
+        const result = await fetchAggregatedCatalog(srcFilter, targetPage, onlyManga);
+        if (mode === 'initial' || mode === 'refresh') {
+          setItems(mergeSeriesCardsAcrossSources(result.items));
+          const now = Date.now();
+          lastFetchedRef.current = now;
+          setLastUpdatedAt(now);
+        } else {
+          setItems((prev) => mergeSeriesCardsAcrossSources([...prev, ...result.items]));
+        }
+        setPage(result.page);
+        setHasNextPage(result.hasNextPage);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'โหลดข้อมูลไม่สำเร็จ';
+        if (mode === 'initial' || mode === 'refresh') {
+          setError(message);
+        }
+      } finally {
+        isFetchingRef.current = false;
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
       }
-    } finally {
-      isFetchingRef.current = false;
-      setLoading(false);
-      setRefreshing(false);
-      setLoadingMore(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadPage(1, 'initial');
-  }, [loadPage]);
-
-  const displayItems = useMemo(
-    () => (groupSeries ? groupUpdatesBySeries(rawItems) : rawItems),
-    [rawItems, groupSeries]
+    },
+    []
   );
 
-  const handleLoadMore = () => {
+  useEffect(() => {
+    void loadPage(1, 'initial', selectedSource, mangaOnly);
+  }, [loadPage, selectedSource, mangaOnly]);
+
+  // Silent update check on startup if the user has already saved an update URL.
+  useEffect(() => {
+    void getUpdateUrl().then((url) => {
+      if (!url) return;
+      checkForAppUpdate(url)
+        .then((info) => {
+          if (info.isNewer) setAvailableUpdate(info);
+        })
+        .catch(() => {
+          // silent background check
+        });
+    });
+  }, []);
+
+  // Auto-refresh quietly when returning to the app after > 2 minutes.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && Date.now() - lastFetchedRef.current > AUTO_REFRESH_MS) {
+        void loadPage(1, 'refresh', selectedSource, mangaOnly);
+      }
+    });
+    return () => sub.remove();
+  }, [loadPage, selectedSource, mangaOnly]);
+
+  const handleLoadMore = useCallback(() => {
     if (!loading && !refreshing && !loadingMore && hasNextPage) {
-      void loadPage(page + 1, 'more');
+      void loadPage(page + 1, 'more', selectedSource, mangaOnly);
     }
-  };
+  }, [loading, refreshing, loadingMore, hasNextPage, loadPage, page, selectedSource, mangaOnly]);
+
+  const handlePressCard = useCallback(
+    (item: MangaCardItem) => {
+      navigation.navigate('MangaDetail', {
+        seriesUrl: item.url,
+        initialTitle: item.title,
+        initialCover: item.coverUrl,
+        initialLinks: item.linkedSources,
+      });
+    },
+    [navigation]
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: MangaCardItem }) => (
       <View style={styles.gridItem}>
-        <MangaCard
-          item={item}
-          showAllChaptersChip
-          onPress={() =>
-            navigation.navigate('Reader', {
-              chapterUrl: item.url,
-              title: item.title,
-              chapterLabel: item.chapterLabel,
-              coverUrl: item.coverUrl,
-              seriesTitle: item.title,
-            })
-          }
-          onPressAllChapters={() =>
-            navigation.navigate('MangaDetail', {
-              resolveFromChapterUrl: item.url,
-              initialTitle: item.title,
-              initialCover: item.coverUrl,
-            })
-          }
-        />
+        <MangaCard item={item} onPressItem={handlePressCard} />
       </View>
     ),
-    [navigation]
+    [handlePressCard]
   );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <Text style={styles.brand}>GoManga</Text>
+          <Text style={styles.brand}>DudManga</Text>
           <Text style={styles.subtitle}>
-            อัปเดตล่าสุดจาก author/gomanga
-            {maxPage > 1 ? ` • หน้า ${page}/${maxPage.toLocaleString()}` : ''}
+            {selectedSource === 'all'
+              ? 'รวม 5 เว็บ'
+              : SOURCES.find((s) => s.id === selectedSource)?.name}
+            {lastUpdatedAt ? ` • อัปเดต ${formatTimeHHMM(lastUpdatedAt)}` : ''}
           </Text>
         </View>
 
-        <Pressable
-          onPress={() => setGroupSeries((prev) => !prev)}
-          style={({ pressed }) => [
-            styles.togglePill,
-            groupSeries && styles.togglePillActive,
-            pressed && styles.pressed,
-          ]}
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => setUpdateModalVisible(true)}
+            style={({ pressed }) => [styles.updateIconBtn, pressed && styles.pressed]}
+            hitSlop={6}
+          >
+            <Ionicons
+              name="cloud-download-outline"
+              size={19}
+              color={availableUpdate ? COLORS.accent : COLORS.textSecondary}
+            />
+            {availableUpdate ? <View style={styles.updateDot} /> : null}
+          </Pressable>
+
+          <Pressable
+            onPress={() => setMangaOnly((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.togglePill,
+              mangaOnly && styles.togglePillActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Ionicons
+              name={mangaOnly ? 'book' : 'albums-outline'}
+              size={13}
+              color={mangaOnly ? COLORS.bg : COLORS.textSecondary}
+            />
+            <Text style={[styles.toggleText, mangaOnly && styles.toggleTextActive]}>
+              {mangaOnly ? 'เฉพาะมังงะ' : 'ทั้งหมด'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.sourceBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sourceBar}
         >
-          <Ionicons
-            name={groupSeries ? 'layers' : 'list'}
-            size={14}
-            color={groupSeries ? COLORS.bg : COLORS.textSecondary}
-          />
-          <Text style={[styles.toggleText, groupSeries && styles.toggleTextActive]}>
-            {groupSeries ? 'รวบเรื่องซ้ำ' : 'แสดงทุกตอน'}
-          </Text>
-        </Pressable>
+          <Pressable
+            onPress={() => setSelectedSource('all')}
+            style={[
+              styles.sourceChip,
+              selectedSource === 'all' && styles.sourceChipActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                selectedSource === 'all' && styles.sourceChipTextActive,
+              ]}
+            >
+              รวม 5 เว็บ
+            </Text>
+          </Pressable>
+
+          {SOURCES.map((src) => {
+            const active = selectedSource === src.id;
+            return (
+              <Pressable
+                key={src.id}
+                onPress={() => setSelectedSource(src.id)}
+                style={[
+                  styles.sourceChip,
+                  active && { backgroundColor: src.badgeColor, borderColor: src.badgeColor },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.sourceDot,
+                    { backgroundColor: active ? '#FFFFFF' : src.badgeColor },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.sourceChipText,
+                    active && styles.sourceChipTextActive,
+                  ]}
+                >
+                  {src.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {loading ? (
-        <LoadingView message="กำลังดึงตอนอัปเดตล่าสุด..." />
-      ) : error && rawItems.length === 0 ? (
-        <ErrorView message={error} onRetry={() => void loadPage(1, 'initial')} />
+        <LoadingView message="กำลังดึงรายการมังงะล่าสุด..." />
+      ) : error && items.length === 0 ? (
+        <ErrorView
+          message={error}
+          onRetry={() => void loadPage(1, 'initial', selectedSource, mangaOnly)}
+        />
       ) : (
         <FlatList
-          data={displayItems}
+          data={items}
           keyExtractor={(item) => item.id}
           numColumns={2}
           renderItem={renderItem}
           columnWrapperStyle={styles.row}
           contentContainerStyle={[
             styles.listContent,
-            displayItems.length === 0 && styles.emptyContent,
+            items.length === 0 && styles.emptyContent,
           ]}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => void loadPage(1, 'refresh')}
+              onRefresh={() => void loadPage(1, 'refresh', selectedSource, mangaOnly)}
               tintColor={COLORS.accent}
               colors={[COLORS.accent]}
               progressBackgroundColor={COLORS.surface}
@@ -198,8 +302,8 @@ export function HomeScreen() {
           ListEmptyComponent={
             <EmptyView
               icon="newspaper-outline"
-              title="ไม่พบรายการอัปเดต"
-              subtitle="ลองดึงลงเพื่อรีเฟรชอีกครั้ง"
+              title="ไม่พบรายการมังงะ"
+              subtitle="ลองเปลี่ยนแหล่งเว็บ หรือดึงลงเพื่อรีเฟรชอีกครั้ง"
             />
           }
           ListFooterComponent={
@@ -208,12 +312,19 @@ export function HomeScreen() {
                 <ActivityIndicator size="small" color={COLORS.accent} />
                 <Text style={styles.footerText}>กำลังโหลดหน้าถัดไป...</Text>
               </View>
-            ) : !hasNextPage && displayItems.length > 0 ? (
+            ) : !hasNextPage && items.length > 0 ? (
               <Text style={styles.endText}>สิ้นสุดรายการแล้ว</Text>
             ) : undefined
           }
         />
       )}
+
+      <UpdateModal
+        visible={updateModalVisible}
+        initialInfo={availableUpdate}
+        onClose={() => setUpdateModalVisible(false)}
+        onUpdateFound={setAvailableUpdate}
+      />
     </SafeAreaView>
   );
 }
@@ -229,13 +340,36 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingTop: 8,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
+    paddingBottom: 8,
     gap: 10,
   },
   headerLeft: {
     flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  updateIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 999,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  updateDot: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: COLORS.accent,
   },
   brand: {
     color: COLORS.accent,
@@ -270,6 +404,43 @@ const styles = StyleSheet.create({
   },
   toggleTextActive: {
     color: COLORS.bg,
+  },
+  sourceBarWrap: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+    paddingBottom: 10,
+  },
+  sourceBar: {
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  sourceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 6.5,
+    borderRadius: 999,
+  },
+  sourceChipActive: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  sourceDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  sourceChipText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sourceChipTextActive: {
+    color: '#0B0D12',
   },
   listContent: {
     padding: 12,

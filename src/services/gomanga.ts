@@ -1,26 +1,65 @@
 import {
   normalizeUrl,
+  parseAjaxSearchJson,
   parseCardList,
   parseChapter,
   parseMangaDetail,
 } from './parser';
-import type { ChapterData, MangaDetail, PaginatedCards } from './types';
+import {
+  buildCanonicalSeriesKey,
+  extractSearchQueryFromTitle,
+  isSameSeries,
+  mergeChaptersAcrossSources,
+  mergeSeriesCardsAcrossSources,
+} from './seriesMatcher';
+import {
+  detectSourceFromUrl,
+  getSourceById,
+  SOURCES,
+  type SourceFilter,
+  type SourceId,
+} from './sources';
+import type {
+  ChapterData,
+  LinkedSeriesRef,
+  MangaCardItem,
+  MangaDetail,
+  PaginatedCards,
+  SyncedChapter,
+} from './types';
 
 export const BASE_URL = 'https://www.go-mangax.com';
 export const AUTHOR_PATH = '/author/gomanga/';
 
+export const USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
 export const REQUEST_HEADERS: Record<string, string> = {
-  'User-Agent':
-    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+  'User-Agent': USER_AGENT,
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
   Referer: `${BASE_URL}/`,
 };
 
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 18000;
 const chapterToSeriesCache = new Map<string, string>();
 
-async function fetchHtml(url: string, externalSignal?: AbortSignal): Promise<string> {
+function buildHeadersForUrl(url: string, extra?: Record<string, string>): Record<string, string> {
+  const source = detectSourceFromUrl(url);
+  return {
+    'User-Agent': USER_AGENT,
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+    Referer: `${source.baseUrl}/`,
+    ...extra,
+  };
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  externalSignal?: AbortSignal
+): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -34,23 +73,31 @@ async function fetchHtml(url: string, externalSignal?: AbortSignal): Promise<str
   }
 
   try {
-    const response = await fetch(url, {
-      headers: REQUEST_HEADERS,
-      signal: controller.signal,
-    });
+    const response = await fetch(url, { ...init, signal: controller.signal });
     if (!response.ok) {
       throw new Error(`เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${response.status})`);
     }
-    return await response.text();
+    return response;
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(externalSignal?.aborted ? 'ยกเลิกการโหลดแล้ว' : 'หมดเวลาการเชื่อมต่อ กรุณาลองใหม่');
+      throw new Error(
+        externalSignal?.aborted ? 'ยกเลิกการโหลดแล้ว' : 'หมดเวลาการเชื่อมต่อ กรุณาลองใหม่'
+      );
     }
     throw err instanceof Error ? err : new Error('ไม่สามารถเชื่อมต่อเว็บไซต์ได้');
   } finally {
     clearTimeout(timeoutId);
     externalSignal?.removeEventListener('abort', onExternalAbort);
   }
+}
+
+async function fetchHtml(url: string, externalSignal?: AbortSignal): Promise<string> {
+  const response = await fetchWithTimeout(
+    url,
+    { headers: buildHeadersForUrl(url) },
+    externalSignal
+  );
+  return response.text();
 }
 
 export async function fetchAuthorUpdates(
@@ -61,7 +108,162 @@ export async function fetchAuthorUpdates(
   const url =
     safePage === 1 ? `${BASE_URL}${AUTHOR_PATH}` : `${BASE_URL}${AUTHOR_PATH}page/${safePage}/`;
   const html = await fetchHtml(url, signal);
-  return parseCardList(html, 'author', safePage);
+  return parseCardList(html, 'author', safePage, 'gomanga');
+}
+
+export async function fetchSourceCatalog(
+  sourceId: SourceId,
+  page = 1,
+  mangaOnly = true,
+  signal?: AbortSignal
+): Promise<PaginatedCards> {
+  const src = getSourceById(sourceId);
+  const safePage = Math.max(1, Math.floor(page));
+  const params: string[] = [];
+  if (mangaOnly) params.push('type=manga');
+  params.push('order=update');
+  if (safePage > 1) params.push(`page=${safePage}`);
+  const url = `${src.baseUrl}/manga/?${params.join('&')}`;
+  const html = await fetchHtml(url, signal);
+  return parseCardList(html, 'catalog', safePage, sourceId);
+}
+
+export async function fetchAggregatedCatalog(
+  sourceFilter: SourceFilter,
+  page = 1,
+  mangaOnly = true,
+  signal?: AbortSignal
+): Promise<PaginatedCards> {
+  if (sourceFilter !== 'all') {
+    return fetchSourceCatalog(sourceFilter, page, mangaOnly, signal);
+  }
+
+  const settled = await Promise.allSettled(
+    SOURCES.map((src) => fetchSourceCatalog(src.id, page, mangaOnly, signal))
+  );
+
+  const succeeded: PaginatedCards[] = [];
+  let firstError: Error | null = null;
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      succeeded.push(res.value);
+    } else if (!firstError) {
+      firstError = res.reason instanceof Error ? res.reason : new Error(String(res.reason));
+    }
+  }
+
+  if (succeeded.length === 0) {
+    throw firstError ?? new Error('ไม่สามารถโหลดรายการจากทุกเว็บไซต์ได้');
+  }
+
+  // Interleave items across sources so every site is visible near the top.
+  const interleaved: MangaCardItem[] = [];
+  const maxLen = Math.max(0, ...succeeded.map((p) => p.items.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const pageResult of succeeded) {
+      const item = pageResult.items[i];
+      if (item) interleaved.push(item);
+    }
+  }
+
+  const merged = await new Promise<MangaCardItem[]>((resolve) => {
+    setTimeout(() => resolve(mergeSeriesCardsAcrossSources(interleaved)), 0);
+  });
+  const hasNextPage = succeeded.some((p) => p.hasNextPage);
+  const maxPage = Math.max(page, ...succeeded.map((p) => p.maxPage));
+
+  return {
+    items: merged,
+    page,
+    hasNextPage,
+    maxPage,
+  };
+}
+
+export async function searchSource(
+  sourceId: SourceId,
+  query: string,
+  mangaOnly = true,
+  signal?: AbortSignal
+): Promise<MangaCardItem[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const src = getSourceById(sourceId);
+  try {
+    const ajaxUrl = `${src.baseUrl}/wp-admin/admin-ajax.php`;
+    const response = await fetchWithTimeout(
+      ajaxUrl,
+      {
+        method: 'POST',
+        headers: buildHeadersForUrl(src.baseUrl, {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Accept: 'application/json, text/javascript, */*; q=0.01',
+          'X-Requested-With': 'XMLHttpRequest',
+        }),
+        body: `action=ts_ac_do_search&ts_ac_query=${encodeURIComponent(trimmed)}`,
+      },
+      signal
+    );
+    const json = (await response.json()) as unknown;
+    const ajaxItems = parseAjaxSearchJson(json, sourceId, mangaOnly);
+    if (ajaxItems.length > 0) return ajaxItems;
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // Fall back to HTML search if the site supports it.
+  }
+
+  if (!src.supportsHtmlSearch) return [];
+
+  const searchUrl = `${src.baseUrl}/?s=${encodeURIComponent(trimmed)}`;
+  const html = await fetchHtml(searchUrl, signal);
+  const parsed = parseCardList(html, 'search', 1, sourceId);
+  if (!mangaOnly) return parsed.items;
+  return parsed.items.filter((item) => {
+    const lowerType = item.type.toLowerCase();
+    return lowerType === 'manga' || (sourceId === 'slowmanga' && !lowerType);
+  });
+}
+
+export async function searchAllSources(
+  query: string,
+  sourceFilter: SourceFilter = 'all',
+  mangaOnly = true,
+  signal?: AbortSignal
+): Promise<MangaCardItem[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const targets: SourceId[] =
+    sourceFilter === 'all' ? SOURCES.map((s) => s.id) : [sourceFilter];
+
+  const settled = await Promise.allSettled(
+    targets.map((id) => searchSource(id, trimmed, mangaOnly, signal))
+  );
+
+  const succeeded: MangaCardItem[][] = [];
+  let firstError: Error | null = null;
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      succeeded.push(res.value);
+    } else if (!firstError) {
+      firstError = res.reason instanceof Error ? res.reason : new Error(String(res.reason));
+    }
+  }
+
+  if (succeeded.length === 0 && firstError) {
+    throw firstError;
+  }
+
+  const combined: MangaCardItem[] = [];
+  const maxLen = Math.max(0, ...succeeded.map((list) => list.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const list of succeeded) {
+      if (list[i]) combined.push(list[i]);
+    }
+  }
+
+  return mergeSeriesCardsAcrossSources(combined);
 }
 
 export async function searchManga(
@@ -78,23 +280,25 @@ export async function searchManga(
   const url =
     safePage === 1 ? `${BASE_URL}/?s=${encoded}` : `${BASE_URL}/page/${safePage}/?s=${encoded}`;
   const html = await fetchHtml(url, signal);
-  return parseCardList(html, 'search', safePage);
+  return parseCardList(html, 'search', safePage, 'gomanga');
 }
 
 export async function fetchMangaDetail(
   seriesUrl: string,
   signal?: AbortSignal
 ): Promise<MangaDetail> {
+  const source = detectSourceFromUrl(seriesUrl);
   const html = await fetchHtml(seriesUrl, signal);
-  return parseMangaDetail(html, seriesUrl);
+  return parseMangaDetail(html, seriesUrl, source.id);
 }
 
 export async function fetchChapter(
   chapterUrl: string,
   signal?: AbortSignal
 ): Promise<ChapterData> {
+  const source = detectSourceFromUrl(chapterUrl);
   const html = await fetchHtml(chapterUrl, signal);
-  const chapter = parseChapter(html, chapterUrl);
+  const chapter = parseChapter(html, chapterUrl, source.id);
   if (chapter.seriesUrl) {
     chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
   }
@@ -111,4 +315,116 @@ export async function resolveSeriesUrlFromChapter(
 
   const chapter = await fetchChapter(chapterUrl, signal);
   return chapter.seriesUrl;
+}
+
+export async function findLinkedSourcesForSeries(
+  title: string,
+  primarySourceId: SourceId,
+  primarySeriesUrl: string,
+  altTitles?: string,
+  signal?: AbortSignal
+): Promise<LinkedSeriesRef[]> {
+  const query = extractSearchQueryFromTitle(title);
+  const primaryRef: LinkedSeriesRef = {
+    sourceId: primarySourceId,
+    seriesUrl: primarySeriesUrl,
+    title,
+  };
+  if (!query) return [primaryRef];
+
+  const otherSources = SOURCES.filter((s) => s.id !== primarySourceId);
+  const settled = await Promise.allSettled(
+    otherSources.map((src) => searchSource(src.id, query, false, signal))
+  );
+
+  const links: LinkedSeriesRef[] = [primaryRef];
+  for (const res of settled) {
+    if (res.status !== 'fulfilled') continue;
+    const match = res.value.find((candidate) =>
+      isSameSeries(title, candidate.title, altTitles)
+    );
+    if (match && !links.some((l) => l.sourceId === match.sourceId)) {
+      links.push({
+        sourceId: match.sourceId,
+        seriesUrl: match.url,
+        title: match.title,
+        latestChapter: match.chapterLabel || undefined,
+        coverUrl: match.coverUrl || undefined,
+      });
+    }
+  }
+
+  return links;
+}
+
+export interface SyncedMangaBundle {
+  primaryDetail: MangaDetail;
+  canonicalKey: string;
+  linkedSources: LinkedSeriesRef[];
+  sourceDetails: Record<string, MangaDetail>;
+  syncedChapters: SyncedChapter[];
+}
+
+export async function fetchSyncedMangaBundle(
+  primarySeriesUrl: string,
+  initialLinks?: LinkedSeriesRef[],
+  signal?: AbortSignal
+): Promise<SyncedMangaBundle> {
+  const primaryDetail = await fetchMangaDetail(primarySeriesUrl, signal);
+  const canonicalKey =
+    buildCanonicalSeriesKey(primaryDetail.title) || normalizeUrl(primarySeriesUrl);
+
+  const discovered = await findLinkedSourcesForSeries(
+    primaryDetail.title,
+    primaryDetail.sourceId,
+    primarySeriesUrl,
+    primaryDetail.altTitles,
+    signal
+  );
+
+  const mergedLinks: LinkedSeriesRef[] = [
+    {
+      sourceId: primaryDetail.sourceId,
+      seriesUrl: primarySeriesUrl,
+      title: primaryDetail.title,
+      coverUrl: primaryDetail.coverUrl || undefined,
+    },
+  ];
+  for (const candidate of [...(initialLinks ?? []), ...discovered]) {
+    if (!mergedLinks.some((l) => l.sourceId === candidate.sourceId)) {
+      mergedLinks.push(candidate);
+    }
+  }
+
+  const sourceDetails: Record<string, MangaDetail> = {
+    [primaryDetail.sourceId]: primaryDetail,
+  };
+  const extraLinks = mergedLinks.filter((l) => l.sourceId !== primaryDetail.sourceId);
+
+  const settled = await Promise.allSettled(
+    extraLinks.map((link) => fetchMangaDetail(link.seriesUrl, signal))
+  );
+  for (let i = 0; i < extraLinks.length; i++) {
+    const res = settled[i];
+    if (res.status === 'fulfilled') {
+      sourceDetails[extraLinks[i].sourceId] = res.value;
+    }
+  }
+
+  const entries = mergedLinks
+    .map((l) => {
+      const detail = sourceDetails[l.sourceId];
+      return detail ? { sourceId: l.sourceId, seriesUrl: l.seriesUrl, detail } : null;
+    })
+    .filter((e): e is { sourceId: SourceId; seriesUrl: string; detail: MangaDetail } => e !== null);
+
+  const syncedChapters = mergeChaptersAcrossSources(entries);
+
+  return {
+    primaryDetail,
+    canonicalKey,
+    linkedSources: mergedLinks,
+    sourceDetails,
+    syncedChapters,
+  };
 }

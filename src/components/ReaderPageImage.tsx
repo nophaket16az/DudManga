@@ -3,10 +3,14 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Image, type ImageLoadEventData } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
-import { REQUEST_HEADERS } from '../services/gomanga';
+import { USER_AGENT } from '../services/gomanga';
+import { detectSourceFromUrl } from '../services/sources';
+
+const aspectRatioCache = new Map<string, number>();
 
 interface ReaderPageImageProps {
   uri: string;
+  refererBaseUrl?: string;
   index: number;
   total: number;
   width: number;
@@ -15,22 +19,33 @@ interface ReaderPageImageProps {
 
 function ReaderPageImageBase({
   uri,
+  refererBaseUrl,
   index,
   total,
   width,
   onToggleHud,
 }: ReaderPageImageProps) {
-  const [aspectRatio, setAspectRatio] = useState<number>(0.65);
-  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const cachedRatio = aspectRatioCache.get(uri);
+  const [aspectRatio, setAspectRatio] = useState<number>(cachedRatio ?? 0.65);
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>(
+    cachedRatio ? 'loaded' : 'loading'
+  );
   const [retryKey, setRetryKey] = useState(0);
 
   const height = Math.max(120, Math.round(width / aspectRatio));
+  const referer = refererBaseUrl
+    ? `${refererBaseUrl.replace(/\/+$/, '')}/`
+    : `${detectSourceFromUrl(uri).baseUrl}/`;
 
   const handleLoad = (event: ImageLoadEventData) => {
     const srcW = event.source?.width ?? 0;
     const srcH = event.source?.height ?? 0;
     if (srcW > 0 && srcH > 0) {
-      setAspectRatio(srcW / srcH);
+      const ratio = srcW / srcH;
+      aspectRatioCache.set(uri, ratio);
+      if (Math.abs(ratio - aspectRatio) > 0.01) {
+        setAspectRatio(ratio);
+      }
     }
     setStatus('loaded');
   };
@@ -42,10 +57,7 @@ function ReaderPageImageBase({
 
   if (status === 'error') {
     return (
-      <Pressable
-        onPress={handleRetry}
-        style={[styles.errorBox, { width }]}
-      >
+      <Pressable onPress={handleRetry} style={[styles.errorBox, { width }]}>
         <Ionicons name="alert-circle-outline" size={26} color={COLORS.warning} />
         <Text style={styles.errorText}>
           โหลดภาพหน้า {index + 1} ไม่สำเร็จ — แตะเพื่อลองใหม่
@@ -61,14 +73,16 @@ function ReaderPageImageBase({
         source={{
           uri,
           headers: {
-            Referer: REQUEST_HEADERS.Referer,
-            'User-Agent': REQUEST_HEADERS['User-Agent'],
+            Referer: referer,
+            'User-Agent': USER_AGENT,
           },
         }}
         style={{ width, height }}
         contentFit="fill"
         cachePolicy="memory-disk"
-        transition={100}
+        recyclingKey={uri}
+        allowDownscaling
+        transition={0}
         onLoad={handleLoad}
         onError={() => setStatus('error')}
       />
