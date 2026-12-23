@@ -12,7 +12,8 @@
       "backgroundColor": "#0B0D12"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gomanga.reader"
     },
     "android": {
       "package": "com.gomanga.reader",

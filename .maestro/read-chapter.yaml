@@ -1,0 +1,25 @@
+# Opens the newest series and reads its first chapter.
+appId: com.gomanga.reader
+---
+- launchApp
+- extendedWaitUntil:
+    visible: '.*ตอนที่.*'
+    timeout: 60000
+- takeScreenshot: ios-1-home
+- tapOn:
+    text: '.*ตอนที่.*'
+    index: 0
+- extendedWaitUntil:
+    visible: '.*เริ่มอ่านตอนแรก.*'
+    timeout: 45000
+- takeScreenshot: ios-2-detail
+- tapOn: '.*เริ่มอ่านตอนแรก.*'
+- extendedWaitUntil:
+    visible: '.*หน้า 1 / .*'
+    timeout: 45000
+- swipe:
+    start: 50%, 75%
+    end: 50%, 25%
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: ios-3-reader

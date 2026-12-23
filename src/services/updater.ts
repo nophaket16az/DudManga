@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../version';
 import { parseUpdateManifest, type UpdateInfo } from './updaterParser';
@@ -8,6 +7,9 @@ import { parseUpdateManifest, type UpdateInfo } from './updaterParser';
 const UPDATE_URL_KEY = '@dudmanga/update_url';
 export const DEFAULT_UPDATE_URL =
   'https://api.github.com/repos/nophaket16az/DudManga/releases/latest';
+
+/** iOS cannot install an app from inside another app, so iPhones are sent here instead. */
+export const RELEASE_PAGE_URL = 'https://github.com/nophaket16az/DudManga/releases/latest';
 
 export type { UpdateInfo };
 
@@ -108,6 +110,9 @@ export async function downloadAndInstallApk(
     throw new Error(`ดาวน์โหลด APK ไม่สำเร็จ (HTTP ${result?.status ?? 'error'})`);
   }
 
+  // Loaded here because the native module only exists on Android.
+  const IntentLauncher =
+    require('expo-intent-launcher') as typeof import('expo-intent-launcher');
   const contentUri = await FileSystem.getContentUriAsync(result.uri);
   await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
     data: contentUri,

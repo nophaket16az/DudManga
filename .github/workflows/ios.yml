@@ -1,0 +1,110 @@
+name: iOS
+
+on:
+  push:
+    branches:
+      - 'ios/**'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Release that receives the IPA'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Unsigned: AltStore or Sideloadly signs it with the user's own Apple ID.
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --no-install
+      - name: Install pods
+        working-directory: ios
+        run: pod install
+      - name: Build for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/DudManga.xcworkspace -scheme DudManga \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log | grep -E "error:|\*\* "
+      - name: Show build errors
+        if: failure()
+        run: tail -n 80 xcodebuild.log || true
+      - name: Package DudManga.ipa
+        run: |
+          mkdir Payload
+          cp -R build-ios/Build/Products/Release-iphoneos/DudManga.app Payload/
+          test -s Payload/DudManga.app/main.jsbundle
+          zip -qry DudManga.ipa Payload
+          ls -lh DudManga.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DudManga-ipa
+          path: DudManga.ipa
+      - name: Attach to the release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" DudManga.ipa --clobber
+
+  # Reads a real chapter on an iPhone simulator. Skipped for releases.
+  simulator:
+    if: inputs.release_tag == ''
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --no-install
+      - name: Install pods
+        working-directory: ios
+        run: pod install
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/DudManga.xcworkspace -scheme DudManga \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-ios ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log | grep -E "error:|\*\* "
+      - name: Show build errors
+        if: failure()
+        run: tail -n 80 xcodebuild.log || true
+      - name: Install the app
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build-ios/Build/Products/Release-iphonesimulator/DudManga.app
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+      - name: Read a chapter
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          mkdir -p shots && cd shots
+          "$HOME/.maestro/bin/maestro" --device "$UDID" test ../.maestro/read-chapter.yaml
+      - name: Capture the final screen
+        if: always() && env.UDID != ''
+        run: |
+          mkdir -p shots
+          xcrun simctl io "$UDID" screenshot shots/last.png || true
+          cp ~/Library/Logs/DiagnosticReports/DudManga*.ips shots/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: shots

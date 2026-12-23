@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -16,6 +18,7 @@ import {
   DEFAULT_UPDATE_URL,
   downloadAndInstallApk,
   getUpdateUrl,
+  RELEASE_PAGE_URL,
   setUpdateUrl,
   type DownloadProgress,
   type UpdateInfo,
@@ -85,6 +88,14 @@ export function UpdateModal({
   };
 
   const handleDownload = async () => {
+    if (Platform.OS !== 'android') {
+      try {
+        await Linking.openURL(RELEASE_PAGE_URL);
+      } catch {
+        setError('เปิดหน้าดาวน์โหลดไม่สำเร็จ');
+      }
+      return;
+    }
     if (!info?.apkUrl) {
       setError('ไม่พบลิงก์ดาวน์โหลด APK ในข้อมูลอัปเดต');
       return;
@@ -188,7 +199,9 @@ export function UpdateModal({
                   style={({ pressed }) => [styles.installBtn, pressed && styles.pressed]}
                 >
                   <Ionicons name="download-outline" size={17} color={COLORS.bg} />
-                  <Text style={styles.installBtnText}>ดาวน์โหลดและติดตั้ง</Text>
+                  <Text style={styles.installBtnText}>
+                    {Platform.OS === 'android' ? 'ดาวน์โหลดและติดตั้ง' : 'เปิดหน้าดาวน์โหลด'}
+                  </Text>
                 </Pressable>
               )}
             </View>

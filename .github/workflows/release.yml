@@ -73,7 +73,8 @@ jobs:
         run: |
           NOTES=$(cat <<EOF
           DudManga $RELEASE_TAG
-          - รวม 5 แหล่งมังงะ (Go-Manga, Dark-Manga, Up-Manga, Sing-Manga, SlowManga) พร้อมโหมดเฉพาะมังงะและ Auto-refresh
+          - รวม 7 แหล่งมังงะ (Go-Manga, Dark-Manga, Up-Manga, Sing-Manga, SlowManga, สดใสเมะ, Manga168) พร้อมโหมดเฉพาะมังงะและ Auto-refresh
+          - แยกหมวดหมู่ 25 หมวด และแสดงเว็บที่ตอบก่อนทันทีโดยไม่รอเว็บที่ช้า
           - เชื่อมเรื่องเดียวกันและซิงค์ตอน/สถานะอ่านแล้วข้ามเว็บ
           - ปรับความลื่นไหลการเลื่อนหน้าและการอ่านการ์ตูน
           - รองรับอัปเดตผ่านแอปโดยตรงจาก GitHub Releases
@@ -88,3 +89,10 @@ jobs:
               --notes "$NOTES" \
               --latest
           fi
+
+  # Runs after the APK is published, so a failed iOS build never blocks Android.
+  ios:
+    needs: build-apk
+    uses: ./.github/workflows/ios.yml
+    with:
+      release_tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}

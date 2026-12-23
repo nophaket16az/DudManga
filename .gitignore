@@ -42,5 +42,6 @@ yarn-error.*
 
 # built APKs & temporary test/export dirs
 *.apk
+*.ipa
 .tmp-test/
 .tmp-export/

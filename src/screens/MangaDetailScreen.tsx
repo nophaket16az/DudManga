@@ -3,7 +3,9 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -770,88 +772,94 @@ export function MangaDetailScreen() {
         onRequestClose={() => setLinkModalVisible(false)}
       >
         {/* A modal is its own window, so it measures its own insets. */}
-        <SafeAreaProvider style={styles.modalBackdrop}>
-          <SafeAreaView edges={['bottom']} style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>เชื่อมเรื่องเดียวกันจากเว็บอื่น</Text>
-              <Pressable onPress={() => setLinkModalVisible(false)} hitSlop={8}>
-                <Ionicons name="close" size={22} color={COLORS.textSecondary} />
-              </Pressable>
-            </View>
-
-            <View style={styles.modalSearchRow}>
-              <TextInput
-                value={linkQuery}
-                onChangeText={setLinkQuery}
-                placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${SOURCES.length} เว็บ...`}
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.modalInput}
-                returnKeyType="search"
-                onSubmitEditing={() => void runManualLinkSearch(linkQuery)}
-              />
-              <Pressable
-                onPress={() => void runManualLinkSearch(linkQuery)}
-                style={styles.modalSearchBtn}
-              >
-                <Text style={styles.modalSearchBtnText}>ค้นหา</Text>
-              </Pressable>
-            </View>
-
-            {linkSearching ? (
-              <View style={styles.modalLoading}>
-                <ActivityIndicator color={COLORS.accent} />
+        <SafeAreaProvider>
+          {/* Android resizes the window for the keyboard by itself; iOS does not. */}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalBackdrop}
+          >
+            <SafeAreaView edges={['bottom']} style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>เชื่อมเรื่องเดียวกันจากเว็บอื่น</Text>
+                <Pressable onPress={() => setLinkModalVisible(false)} hitSlop={8}>
+                  <Ionicons name="close" size={22} color={COLORS.textSecondary} />
+                </Pressable>
               </View>
-            ) : (
-              <FlatList
-                data={linkResults.flatMap((item) =>
-                  item.linkedSources && item.linkedSources.length > 0
-                    ? item.linkedSources
-                    : [
-                        {
-                          sourceId: item.sourceId,
-                          seriesUrl: item.url,
-                          title: item.title,
-                          latestChapter: item.chapterLabel,
-                          coverUrl: item.coverUrl,
-                        },
-                      ]
-                )}
-                keyExtractor={(item) => `${item.sourceId}:${item.seriesUrl}`}
-                style={styles.modalList}
-                renderItem={({ item }) => {
-                  const cfg = getSourceById(item.sourceId);
-                  const alreadyLinked = linkedSources.some(
-                    (l) => l.sourceId === item.sourceId && l.seriesUrl === item.seriesUrl
-                  );
-                  return (
-                    <Pressable
-                      disabled={alreadyLinked}
-                      onPress={() => void handleAddManualLink(item)}
-                      style={[styles.modalRow, alreadyLinked && styles.modalRowDisabled]}
-                    >
-                      <View style={[styles.mirrorTag, { backgroundColor: cfg.badgeColor }]}>
-                        <Text style={styles.mirrorTagText}>{cfg.shortName}</Text>
-                      </View>
-                      <View style={styles.modalRowTextWrap}>
-                        <Text style={styles.modalRowTitle} numberOfLines={1}>
-                          {item.title}
+
+              <View style={styles.modalSearchRow}>
+                <TextInput
+                  value={linkQuery}
+                  onChangeText={setLinkQuery}
+                  placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${SOURCES.length} เว็บ...`}
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.modalInput}
+                  returnKeyType="search"
+                  onSubmitEditing={() => void runManualLinkSearch(linkQuery)}
+                />
+                <Pressable
+                  onPress={() => void runManualLinkSearch(linkQuery)}
+                  style={styles.modalSearchBtn}
+                >
+                  <Text style={styles.modalSearchBtnText}>ค้นหา</Text>
+                </Pressable>
+              </View>
+
+              {linkSearching ? (
+                <View style={styles.modalLoading}>
+                  <ActivityIndicator color={COLORS.accent} />
+                </View>
+              ) : (
+                <FlatList
+                  data={linkResults.flatMap((item) =>
+                    item.linkedSources && item.linkedSources.length > 0
+                      ? item.linkedSources
+                      : [
+                          {
+                            sourceId: item.sourceId,
+                            seriesUrl: item.url,
+                            title: item.title,
+                            latestChapter: item.chapterLabel,
+                            coverUrl: item.coverUrl,
+                          },
+                        ]
+                  )}
+                  keyExtractor={(item) => `${item.sourceId}:${item.seriesUrl}`}
+                  style={styles.modalList}
+                  renderItem={({ item }) => {
+                    const cfg = getSourceById(item.sourceId);
+                    const alreadyLinked = linkedSources.some(
+                      (l) => l.sourceId === item.sourceId && l.seriesUrl === item.seriesUrl
+                    );
+                    return (
+                      <Pressable
+                        disabled={alreadyLinked}
+                        onPress={() => void handleAddManualLink(item)}
+                        style={[styles.modalRow, alreadyLinked && styles.modalRowDisabled]}
+                      >
+                        <View style={[styles.mirrorTag, { backgroundColor: cfg.badgeColor }]}>
+                          <Text style={styles.mirrorTagText}>{cfg.shortName}</Text>
+                        </View>
+                        <View style={styles.modalRowTextWrap}>
+                          <Text style={styles.modalRowTitle} numberOfLines={1}>
+                            {item.title}
+                          </Text>
+                          {item.latestChapter ? (
+                            <Text style={styles.modalRowSub}>{item.latestChapter}</Text>
+                          ) : null}
+                        </View>
+                        <Text style={styles.modalActionText}>
+                          {alreadyLinked ? 'เชื่อมแล้ว' : '+ เชื่อม'}
                         </Text>
-                        {item.latestChapter ? (
-                          <Text style={styles.modalRowSub}>{item.latestChapter}</Text>
-                        ) : null}
-                      </View>
-                      <Text style={styles.modalActionText}>
-                        {alreadyLinked ? 'เชื่อมแล้ว' : '+ เชื่อม'}
-                      </Text>
-                    </Pressable>
-                  );
-                }}
-                ListEmptyComponent={
-                  <Text style={styles.emptyChapters}>ไม่พบผลลัพธ์</Text>
-                }
-              />
-            )}
-          </SafeAreaView>
+                      </Pressable>
+                    );
+                  }}
+                  ListEmptyComponent={
+                    <Text style={styles.emptyChapters}>ไม่พบผลลัพธ์</Text>
+                  }
+                />
+              )}
+            </SafeAreaView>
+          </KeyboardAvoidingView>
         </SafeAreaProvider>
       </Modal>
     </SafeAreaView>
