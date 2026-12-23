@@ -2,7 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../version';
-import { parseUpdateManifest, type UpdateInfo } from './updaterParser';
+import {
+  manifestFromReleasePage,
+  parseUpdateManifest,
+  releasePageForApi,
+  type UpdateInfo,
+} from './updaterParser';
 
 const UPDATE_URL_KEY = '@dudmanga/update_url';
 export const DEFAULT_UPDATE_URL =
@@ -32,6 +37,17 @@ export async function setUpdateUrl(url: string): Promise<void> {
   await AsyncStorage.setItem(UPDATE_URL_KEY, url.trim());
 }
 
+/**
+ * GitHub allows 60 API calls an hour per IP address, which phones on one network share. Its
+ * release page has no such limit and names the latest version in the URL it redirects to.
+ */
+async function fetchReleasePageManifest(apiUrl: string, signal: AbortSignal): Promise<unknown> {
+  const page = releasePageForApi(apiUrl);
+  if (!page) return null;
+  const res = await fetch(page, { method: 'HEAD', signal });
+  return res.ok ? manifestFromReleasePage(res.url) : null;
+}
+
 export async function checkForAppUpdate(overrideUrl?: string): Promise<UpdateInfo> {
   const url = (overrideUrl ?? (await getUpdateUrl())).trim();
   if (!url || !/^https?:\/\//i.test(url)) {
@@ -49,10 +65,13 @@ export async function checkForAppUpdate(overrideUrl?: string): Promise<UpdateInf
       },
       signal: controller.signal,
     });
-    if (!res.ok) {
+    const limited = res.status === 403 || res.status === 429;
+    const json = res.ok
+      ? ((await res.json()) as unknown)
+      : limited && (await fetchReleasePageManifest(url, controller.signal));
+    if (!json) {
       throw new Error(`เช็กอัปเดตไม่สำเร็จ (HTTP ${res.status})`);
     }
-    const json = (await res.json()) as unknown;
     const info = parseUpdateManifest(json, APP_VERSION_CODE, APP_VERSION_NAME);
     if (!info.versionName && info.versionCode <= 0) {
       throw new Error('รูปแบบไฟล์ข้อมูลอัปเดตไม่ถูกต้อง');

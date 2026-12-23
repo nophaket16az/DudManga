@@ -65,3 +65,24 @@ export function parseUpdateManifest(
     isNewer,
   };
 }
+
+/** The public page behind a GitHub "latest release" API URL, or null for any other URL. */
+export function releasePageForApi(apiUrl: string): string | null {
+  const match = apiUrl.match(
+    /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/releases\/latest\/?$/i
+  );
+  return match ? `https://github.com/${match[1]}/releases/latest` : null;
+}
+
+/** Builds the API's shape from the tag URL that the "latest release" page redirects to. */
+export function manifestFromReleasePage(finalUrl: string): unknown {
+  const match = finalUrl.match(/^(https:\/\/github\.com\/[^/]+\/[^/]+\/releases)\/tag\/([^/?#]+)/i);
+  if (!match) return null;
+  const [, releases, tag] = match;
+  return {
+    tag_name: decodeURIComponent(tag),
+    assets: [
+      { name: 'DudManga.apk', browser_download_url: `${releases}/download/${tag}/DudManga.apk` },
+    ],
+  };
+}

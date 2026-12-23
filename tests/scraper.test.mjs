@@ -91,6 +91,21 @@ test('updaterParser handles both version.json and GitHub Releases API', () => {
   assert.equal(same.isNewer, false);
 });
 
+test('the release page stands in for the GitHub API when its rate limit is used up', () => {
+  const api = 'https://api.github.com/repos/nophaket16az/DudManga/releases/latest';
+  const page = 'https://github.com/nophaket16az/DudManga/releases';
+  assert.equal(updaterParser.releasePageForApi(api), `${page}/latest`);
+  assert.equal(updaterParser.releasePageForApi('http://192.168.1.5:8787/version.json'), null);
+
+  const manifest = updaterParser.manifestFromReleasePage(`${page}/tag/v1.2.4`);
+  const info = updaterParser.parseUpdateManifest(manifest, 7, '1.2.2');
+  assert.equal(info.isNewer, true);
+  assert.equal(info.versionName, '1.2.4');
+  assert.equal(info.apkUrl, `${page}/download/v1.2.4/DudManga.apk`);
+  // Without a release GitHub stays on the list instead of redirecting to a tag.
+  assert.equal(updaterParser.manifestFromReleasePage(page), null);
+});
+
 test('mergeChaptersAcrossSources merges mirrors by normalized chapter number descending', () => {
   const mkDetail = (sourceId, nums) => ({
     sourceId,
