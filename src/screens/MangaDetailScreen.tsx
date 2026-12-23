@@ -11,7 +11,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import {
   useFocusEffect,
   useNavigation,
@@ -114,6 +118,7 @@ const ChapterRow = memo(function ChapterRowBase({
 });
 
 export function MangaDetailScreen() {
+  const insets = useSafeAreaInsets();
   const route = useRoute<DetailRouteProp>();
   const navigation = useNavigation<NavProp>();
   const {
@@ -734,7 +739,7 @@ export function MangaDetailScreen() {
           data={filteredChapters}
           keyExtractor={(item) => item.key}
           ListHeaderComponent={renderHeader() ?? undefined}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={{ paddingBottom: 32 + insets.bottom }}
           initialNumToRender={16}
           maxToRenderPerBatch={12}
           windowSize={7}
@@ -764,8 +769,9 @@ export function MangaDetailScreen() {
         transparent
         onRequestClose={() => setLinkModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        {/* A modal is its own window, so it measures its own insets. */}
+        <SafeAreaProvider style={styles.modalBackdrop}>
+          <SafeAreaView edges={['bottom']} style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>เชื่อมเรื่องเดียวกันจากเว็บอื่น</Text>
               <Pressable onPress={() => setLinkModalVisible(false)} hitSlop={8}>
@@ -845,8 +851,8 @@ export function MangaDetailScreen() {
                 }
               />
             )}
-          </View>
-        </View>
+          </SafeAreaView>
+        </SafeAreaProvider>
       </Modal>
     </SafeAreaView>
   );
@@ -879,9 +885,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     marginHorizontal: 8,
-  },
-  listContent: {
-    paddingBottom: 32,
   },
   heroWrap: {
     position: 'relative',

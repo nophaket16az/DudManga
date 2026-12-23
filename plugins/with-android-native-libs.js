@@ -5,6 +5,7 @@ const {
   withAppBuildGradle,
   withDangerousMod,
   withGradleProperties,
+  withMainApplication,
 } = require('@expo/config-plugins');
 
 function setGradleProperty(props, key, value) {
@@ -50,6 +51,23 @@ module.exports = function withAndroidNativeLibs(config) {
       'reactNativeArchitectures',
       'armeabi-v7a,arm64-v8a,x86_64'
     );
+    return mod;
+  });
+
+  // userInterfaceStyle needs expo-system-ui on Android, which this app does not use. Without
+  // this, a phone in light mode draws a white bar behind its three navigation buttons.
+  config = withMainApplication(config, (mod) => {
+    const contents = mod.modResults.contents;
+    if (!contents.includes('setDefaultNightMode')) {
+      const target = /(override fun onCreate\(\) \{\r?\n\s*super\.onCreate\(\)\r?\n)/;
+      if (!target.test(contents)) {
+        throw new Error('MainApplication.onCreate not found: cannot force dark mode');
+      }
+      mod.modResults.contents = contents.replace(
+        target,
+        `$1    androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES)\n`
+      );
+    }
     return mod;
   });
 

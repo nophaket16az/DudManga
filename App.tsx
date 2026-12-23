@@ -2,7 +2,7 @@ import React from 'react';
 import { DarkTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from './src/theme';
@@ -31,6 +31,8 @@ const APP_THEME: Theme = {
 };
 
 function MainTabs() {
+  // The phone's own navigation buttons are drawn over the app, so leave room for them.
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -40,8 +42,8 @@ function MainTabs() {
         tabBarStyle: {
           backgroundColor: COLORS.surface,
           borderTopColor: COLORS.border,
-          height: 60,
-          paddingBottom: 6,
+          height: 60 + bottom,
+          paddingBottom: 6 + bottom,
           paddingTop: 6,
         },
         tabBarLabelStyle: {
