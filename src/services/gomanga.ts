@@ -12,6 +12,7 @@ import {
   mergeChaptersAcrossSources,
   mergeSeriesCardsAcrossSources,
 } from './seriesMatcher';
+import { createChapterCache } from './chapterCache';
 import {
   detectSourceFromUrl,
   getSourceById,
@@ -304,6 +305,9 @@ export async function fetchChapter(
   }
   return chapter;
 }
+
+/** Shared by the reader and its next-chapter preloading. */
+export const chapterCache = createChapterCache<ChapterData>((url) => fetchChapter(url));
 
 export async function resolveSeriesUrlFromChapter(
   chapterUrl: string,

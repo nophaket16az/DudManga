@@ -733,7 +733,7 @@ export function MangaDetailScreen() {
         <FlatList
           data={filteredChapters}
           keyExtractor={(item) => item.key}
-          ListHeaderComponent={renderHeader}
+          ListHeaderComponent={renderHeader() ?? undefined}
           contentContainerStyle={styles.listContent}
           initialNumToRender={16}
           maxToRenderPerBatch={12}

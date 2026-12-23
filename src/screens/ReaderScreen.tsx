@@ -9,6 +9,8 @@ import React, {
   useState,
 } from 'react';
 import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   FlatList,
   Pressable,
   StatusBar,
@@ -27,7 +29,14 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
-import { fetchChapter, USER_AGENT } from '../services/gomanga';
+import { chapterCache, USER_AGENT } from '../services/gomanga';
+import { getPageSize, probePageSizes } from '../services/pageSizes';
+import {
+  buildPageLayouts,
+  countPagesToPrefetch,
+  findPageAtOffset,
+  type PageLayout,
+} from '../services/readerLayout';
 import { buildCanonicalSeriesKey } from '../services/seriesMatcher';
 import { detectSourceFromUrl, getSourceById } from '../services/sources';
 import { recordHistory } from '../services/storage';
@@ -38,6 +47,29 @@ import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type ReaderRouteProp = RouteProp<RootStackParamList, 'Reader'>;
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
+
+const PAGES_MEASURED_BEFORE_SHOWING = 3;
+const MAX_WAIT_FOR_SIZES_MS = 700;
+const SIZE_UPDATE_INTERVAL_MS = 150;
+const HISTORY_DELAY_MS = 800;
+const PRELOAD_NEXT_CHAPTER_AT = 0.6;
+const KEEP_READING_POSITION = { minIndexForVisible: 0 };
+
+function imageHeaders(chapterUrl: string): Record<string, string> {
+  return {
+    Referer: `${detectSourceFromUrl(chapterUrl).baseUrl}/`,
+    'User-Agent': USER_AGENT,
+  };
+}
+
+/** Measures the first pages so the list opens at its real size, without waiting on a slow server. */
+async function measureFirstPages(data: ChapterData, chapterUrl: string): Promise<void> {
+  const first = (data.sources[0]?.images ?? data.images).slice(0, PAGES_MEASURED_BEFORE_SHOWING);
+  await Promise.race([
+    probePageSizes(first, imageHeaders(chapterUrl)),
+    new Promise<void>((resolve) => setTimeout(resolve, MAX_WAIT_FOR_SIZES_MS)),
+  ]);
+}
 
 interface ReaderHudHandle {
   setPageIndex: (idx: number) => void;
@@ -183,7 +215,7 @@ export function ReaderScreen() {
   const route = useRoute<ReaderRouteProp>();
   const navigation = useNavigation<NavProp>();
   const insets = useSafeAreaInsets();
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
   const syncedChapters = route.params.syncedChapters;
 
@@ -193,36 +225,18 @@ export function ReaderScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
+  const [sizesVersion, setSizesVersion] = useState(0);
 
   const listRef = useRef<FlatList<string>>(null);
   const hudRef = useRef<ReaderHudHandle>(null);
   const imagesRef = useRef<string[]>([]);
-  const refererRef = useRef<string>('https://www.go-mangax.com/');
-  const prefetchedIndexRef = useRef<number>(-1);
-
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 25 }).current;
-  const onViewableItemsChanged = useRef(
-    ({ viewableItems }: { viewableItems: Array<{ index?: number | null }> }) => {
-      if (viewableItems.length > 0) {
-        const firstIdx = viewableItems[0].index;
-        if (typeof firstIdx === 'number') {
-          hudRef.current?.setPageIndex(firstIdx);
-          if (firstIdx > prefetchedIndexRef.current) {
-            prefetchedIndexRef.current = firstIdx;
-            const nextUrls = imagesRef.current.slice(firstIdx + 1, firstIdx + 5);
-            if (nextUrls.length > 0) {
-              void Image.prefetch(nextUrls, {
-                headers: {
-                  Referer: refererRef.current,
-                  'User-Agent': USER_AGENT,
-                },
-              });
-            }
-          }
-        }
-      }
-    }
-  ).current;
+  const layoutsRef = useRef<PageLayout[]>([]);
+  const headersRef = useRef<Record<string, string>>({});
+  const nextUrlRef = useRef<string | null>(null);
+  const pageIndexRef = useRef(-1);
+  const offsetRef = useRef(0);
+  const loadIdRef = useRef(0);
+  const preloadedNextRef = useRef<string | null>(null);
 
   useEffect(() => {
     setCurrentUrl(route.params.chapterUrl);
@@ -257,22 +271,22 @@ export function ReaderScreen() {
       : null;
 
   const currentSiteConfig = detectSourceFromUrl(currentUrl);
-  refererRef.current = `${currentSiteConfig.baseUrl}/`;
-
   const loadChapter = useCallback(
     async (targetUrl: string) => {
-      setLoading(true);
+      const loadId = ++loadIdRef.current;
+      const isStale = () => loadIdRef.current !== loadId;
       setError(null);
-      setSourceIndex(0);
-      prefetchedIndexRef.current = -1;
-      hudRef.current?.setPageIndex(0);
+      if (!chapterCache.peek(targetUrl)) setLoading(true);
 
       try {
-        const data = await fetchChapter(targetUrl);
+        const data = await chapterCache.load(targetUrl);
+        await measureFirstPages(data, targetUrl);
+        if (isStale()) return;
+        pageIndexRef.current = -1;
+        offsetRef.current = 0;
+        hudRef.current?.setPageIndex(0);
+        setSourceIndex(0);
         setChapter(data);
-        requestAnimationFrame(() => {
-          listRef.current?.scrollToOffset({ offset: 0, animated: false });
-        });
 
         const seriesTitle =
           data.seriesTitle || route.params.seriesTitle || route.params.title || data.title;
@@ -281,21 +295,25 @@ export function ReaderScreen() {
           route.params.canonicalKey || buildCanonicalSeriesKey(seriesTitle) || undefined;
         const chapterNum = data.chapterNum || route.params.chapterNum;
 
-        void recordHistory({
-          seriesKey: canonicalKey ?? seriesUrl ?? seriesTitle,
-          canonicalKey,
-          sourceId: data.sourceId,
-          seriesUrl,
-          seriesTitle,
-          chapterUrl: targetUrl,
-          chapterLabel: data.chapterLabel || route.params.chapterLabel || data.title,
-          chapterNum,
-          coverUrl: route.params.coverUrl ?? '',
-        });
+        // Saving parses the whole reading history, so keep it clear of the opening frames.
+        setTimeout(() => {
+          void recordHistory({
+            seriesKey: canonicalKey ?? seriesUrl ?? seriesTitle,
+            canonicalKey,
+            sourceId: data.sourceId,
+            seriesUrl,
+            seriesTitle,
+            chapterUrl: targetUrl,
+            chapterLabel: data.chapterLabel || route.params.chapterLabel || data.title,
+            chapterNum,
+            coverUrl: route.params.coverUrl ?? '',
+          });
+        }, HISTORY_DELAY_MS);
       } catch (err) {
+        if (isStale()) return;
         setError(err instanceof Error ? err.message : 'โหลดตอนไม่สำเร็จ');
       } finally {
-        setLoading(false);
+        if (!isStale()) setLoading(false);
       }
     },
     [
@@ -311,6 +329,9 @@ export function ReaderScreen() {
 
   useEffect(() => {
     void loadChapter(currentUrl);
+    return () => {
+      loadIdRef.current++;
+    };
   }, [currentUrl, loadChapter]);
 
   const toggleHud = useCallback(() => {
@@ -321,7 +342,43 @@ export function ReaderScreen() {
     () => chapter?.sources[sourceIndex]?.images ?? chapter?.images ?? [],
     [chapter, sourceIndex]
   );
+  const headers = useMemo(
+    () => imageHeaders(chapter?.chapterUrl || currentUrl),
+    [chapter?.chapterUrl, currentUrl]
+  );
+  const layouts = useMemo(
+    () => buildPageLayouts(images.map(getPageSize), screenWidth),
+    // sizesVersion signals that getPageSize has new answers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [images, screenWidth, sizesVersion]
+  );
   imagesRef.current = images;
+  layoutsRef.current = layouts;
+  headersRef.current = headers;
+
+  const refreshSizes = useCallback(() => setSizesVersion((v) => v + 1), []);
+
+  // Learn every page's real height up front so nothing resizes while the reader is scrolling.
+  useEffect(() => {
+    if (images.length === 0) return;
+    let cancelled = false;
+    let measured = images.filter(getPageSize).length;
+    const publish = () => {
+      const count = images.filter(getPageSize).length;
+      if (cancelled || count === measured) return;
+      measured = count;
+      refreshSizes();
+    };
+    const timer = setInterval(publish, SIZE_UPDATE_INTERVAL_MS);
+    void probePageSizes(images, headers, () => cancelled).then(() => {
+      clearInterval(timer);
+      publish();
+    });
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [images, headers, refreshSizes]);
 
   const pickPreferredMirrorUrl = useCallback(
     (target: SyncedChapter | null): string | null => {
@@ -334,6 +391,62 @@ export function ReaderScreen() {
 
   const prevUrl = pickPreferredMirrorUrl(prevSynced) ?? chapter?.prevUrl ?? null;
   const nextUrl = pickPreferredMirrorUrl(nextSynced) ?? chapter?.nextUrl ?? null;
+
+  nextUrlRef.current = nextUrl;
+
+  const preloadNextChapter = useCallback(() => {
+    const url = nextUrlRef.current;
+    if (!url || preloadedNextRef.current === url) return;
+    preloadedNextRef.current = url;
+    chapterCache
+      .load(url)
+      .then(async (data) => {
+        await measureFirstPages(data, url);
+        const first = (data.sources[0]?.images ?? data.images)[0];
+        if (first) await Image.prefetch(first, { headers: imageHeaders(url) });
+      })
+      .catch(() => {
+        preloadedNextRef.current = null;
+      });
+  }, []);
+
+  const updatePosition = useCallback(
+    (offset: number) => {
+      const pages = layoutsRef.current;
+      const last = pages[pages.length - 1];
+      offsetRef.current = offset;
+      if (!last) return;
+
+      const index = findPageAtOffset(pages, offset + screenHeight / 2);
+      if (index !== pageIndexRef.current) {
+        pageIndexRef.current = index;
+        hudRef.current?.setPageIndex(index);
+        const urls = imagesRef.current;
+        const count = countPagesToPrefetch(urls.map(getPageSize), index);
+        if (count > 0) {
+          void Image.prefetch(urls.slice(index + 1, index + 1 + count), {
+            headers: headersRef.current,
+          });
+        }
+      }
+      if (offset + screenHeight >= (last.offset + last.length) * PRELOAD_NEXT_CHAPTER_AT) {
+        preloadNextChapter();
+      }
+    },
+    [screenHeight, preloadNextChapter]
+  );
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) =>
+      updatePosition(event.nativeEvent.contentOffset.y),
+    [updatePosition]
+  );
+
+  useEffect(() => {
+    if (!loading && images.length > 0) updatePosition(offsetRef.current);
+  }, [loading, images, updatePosition]);
+
+  const getItemLayout = useCallback((_: unknown, index: number) => layouts[index], [layouts]);
 
   const goToChapter = useCallback((url: string | null) => {
     if (!url) return;
@@ -370,14 +483,16 @@ export function ReaderScreen() {
     ({ item, index }: { item: string; index: number }) => (
       <ReaderPageImage
         uri={item}
-        refererBaseUrl={currentSiteConfig.baseUrl}
+        headers={headers}
         index={index}
         total={images.length}
         width={screenWidth}
+        height={layouts[index].length}
         onToggleHud={toggleHud}
+        onSizeLearned={refreshSizes}
       />
     ),
-    [currentSiteConfig.baseUrl, images.length, screenWidth, toggleHud]
+    [headers, images.length, layouts, screenWidth, toggleHud, refreshSizes]
   );
 
   const footerElement = useMemo(
@@ -474,16 +589,19 @@ export function ReaderScreen() {
         </Pressable>
       ) : (
         <FlatList
+          key={`${chapter?.chapterUrl}#${sourceIndex}`}
           ref={listRef}
           data={images}
-          keyExtractor={(item, idx) => `${currentUrl}#${sourceIndex}#${idx}#${item}`}
+          keyExtractor={(item, idx) => `${idx}#${item}`}
           renderItem={renderPage}
+          getItemLayout={getItemLayout}
           removeClippedSubviews={false}
           windowSize={7}
-          initialNumToRender={4}
-          maxToRenderPerBatch={4}
-          viewabilityConfig={viewabilityConfig}
-          onViewableItemsChanged={onViewableItemsChanged}
+          initialNumToRender={2}
+          maxToRenderPerBatch={2}
+          maintainVisibleContentPosition={KEEP_READING_POSITION}
+          onScroll={handleScroll}
+          scrollEventThrottle={64}
           showsVerticalScrollIndicator={false}
           ListFooterComponent={footerElement}
         />

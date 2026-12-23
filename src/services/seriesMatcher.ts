@@ -35,6 +35,21 @@ const SPINOFF_OR_SEQUEL_WORDS = new Set([
   'iv',
 ]);
 
+const MAX_MEMO_ENTRIES = 5000;
+
+/** Titles are compared pairwise, so each derived key would otherwise be rebuilt thousands of times. */
+function memoizeByString<T>(compute: (input: string) => T): (input: string) => T {
+  const cache = new Map<string, T>();
+  return (input) => {
+    const hit = cache.get(input);
+    if (hit !== undefined) return hit;
+    const value = compute(input);
+    if (cache.size >= MAX_MEMO_ENTRIES) cache.clear();
+    cache.set(input, value);
+    return value;
+  };
+}
+
 function extractLatinPrefix(title: string): string {
   const cleaned = (title ?? '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return '';
@@ -43,7 +58,7 @@ function extractLatinPrefix(title: string): string {
   return candidate.replace(/[\s\-:|/–—]+$/g, '').replace(/^[\s\-:|/–—]+/g, '').trim();
 }
 
-function extractThaiPart(title: string): string {
+const extractThaiPart = memoizeByString((title: string): string => {
   const cleaned = (title ?? '').replace(/\s+/g, ' ').trim();
   const thaiIdx = cleaned.search(/[\u0E00-\u0E7F]/);
   if (thaiIdx === -1) return '';
@@ -53,7 +68,7 @@ function extractThaiPart(title: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
-}
+});
 
 export function extractSearchQueryFromTitle(title: string): string {
   const cleaned = (title ?? '').replace(/\s+/g, ' ').trim();
@@ -78,23 +93,24 @@ function normalizeForKey(raw: string): string {
     .trim();
 }
 
-export function buildCanonicalSeriesKey(title: string): string {
+export const buildCanonicalSeriesKey = memoizeByString((title: string): string => {
   const prefix = extractLatinPrefix(title);
   const latinCount = (prefix.match(/[a-zA-Z]/g) ?? []).length;
   const base = latinCount >= 3 ? prefix : title;
   return normalizeForKey(base);
-}
+});
 
-function tokenize(key: string): string[] {
-  return key ? key.split(' ').filter(Boolean) : [];
-}
+const tokenize = memoizeByString((key: string): readonly string[] =>
+  key ? key.split(' ').filter(Boolean) : []
+);
+const tokenSet = memoizeByString((key: string): ReadonlySet<string> => new Set(tokenize(key)));
 
 function jaccardSimilarity(a: string, b: string): number {
   const tokensA = tokenize(a);
   const tokensB = tokenize(b);
   if (tokensA.length < 2 || tokensB.length < 2) return 0;
-  const setA = new Set(tokensA);
-  const setB = new Set(tokensB);
+  const setA = tokenSet(a);
+  const setB = tokenSet(b);
   let intersection = 0;
   for (const t of setA) {
     if (setB.has(t)) intersection++;
