@@ -1,0 +1,90 @@
+name: Build and Release DudManga APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.2.1)'
+        required: true
+        default: 'v1.2.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Prebuild Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Configure Android SDK packages & licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          SDKMAN="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMAN" ]; then
+            yes | "$SDKMAN" --licenses || true
+            "$SDKMAN" "platform-tools" "platforms;android-36" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1" || true
+            "$SDKMAN" "platforms;android-37.0" || "$SDKMAN" "platforms;android-37" || true
+          fi
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Prepare DudManga.apk
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk DudManga.apk
+          ls -lh DudManga.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          NOTES=$(cat <<EOF
+          DudManga $RELEASE_TAG
+          - รวม 5 แหล่งมังงะ (Go-Manga, Dark-Manga, Up-Manga, Sing-Manga, SlowManga) พร้อมโหมดเฉพาะมังงะและ Auto-refresh
+          - เชื่อมเรื่องเดียวกันและซิงค์ตอน/สถานะอ่านแล้วข้ามเว็บ
+          - ปรับความลื่นไหลการเลื่อนหน้าและการอ่านการ์ตูน
+          - รองรับอัปเดตผ่านแอปโดยตรงจาก GitHub Releases
+          - รองรับ arm64-v8a, armeabi-v7a, x86_64 และ extractNativeLibs=true
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" DudManga.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" DudManga.apk \
+              --title "DudManga $RELEASE_TAG" \
+              --notes "$NOTES" \
+              --latest
+          fi
