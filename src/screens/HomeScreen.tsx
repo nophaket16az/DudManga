@@ -171,7 +171,7 @@ export function HomeScreen() {
           <Text style={styles.brand}>DudManga</Text>
           <Text style={styles.subtitle}>
             {selectedSource === 'all'
-              ? 'รวม 5 เว็บ'
+              ? `รวม ${SOURCES.length} เว็บ`
               : SOURCES.find((s) => s.id === selectedSource)?.name}
             {lastUpdatedAt ? ` • อัปเดต ${formatTimeHHMM(lastUpdatedAt)}` : ''}
           </Text>
@@ -230,7 +230,7 @@ export function HomeScreen() {
                 selectedSource === 'all' && styles.sourceChipTextActive,
               ]}
             >
-              รวม 5 เว็บ
+              {`รวม ${SOURCES.length} เว็บ`}
             </Text>
           </Pressable>
 

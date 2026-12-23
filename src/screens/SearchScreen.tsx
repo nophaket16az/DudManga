@@ -186,7 +186,7 @@ export function SearchScreen() {
                 selectedSource === 'all' && styles.sourceChipTextActive,
               ]}
             >
-              รวม 5 เว็บ
+              {`รวม ${SOURCES.length} เว็บ`}
             </Text>
           </Pressable>
           {SOURCES.map((src) => {
@@ -244,7 +244,7 @@ export function SearchScreen() {
 
           <EmptyView
             icon="search-outline"
-            title="ค้นหาพร้อมกันทั้ง 5 เว็บ"
+            title={`ค้นหาพร้อมกันทั้ง ${SOURCES.length} เว็บ`}
             subtitle="ลองพิมพ์ Kagurabachi, One Punch, Blue Lock หรือคำภาษาไทย — เรื่องเดียวกันจะถูกรวมให้อัตโนมัติ"
           />
         </View>

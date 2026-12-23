@@ -37,7 +37,7 @@ import {
   extractSearchQueryFromTitle,
   mergeChaptersAcrossSources,
 } from '../services/seriesMatcher';
-import { getSourceById, type SourceId } from '../services/sources';
+import { getSourceById, SOURCES, type SourceId } from '../services/sources';
 import {
   addManualLinkToSeries,
   getHistory,
@@ -212,7 +212,7 @@ export function MangaDetailScreen() {
       setBookmarked(savedBm);
       setLoading(false);
 
-      // Sync chapters across the other 4 websites in the background without blocking UI.
+      // Sync chapters across the other websites in the background without blocking UI.
       setSyncing(true);
       try {
         const [savedLinks, discovered] = await Promise.all([
@@ -783,7 +783,7 @@ export function MangaDetailScreen() {
               <TextInput
                 value={linkQuery}
                 onChangeText={setLinkQuery}
-                placeholder="พิมพ์ชื่อเรื่องเพื่อค้นหาใน 5 เว็บ..."
+                placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${SOURCES.length} เว็บ...`}
                 placeholderTextColor={COLORS.textMuted}
                 style={styles.modalInput}
                 returnKeyType="search"

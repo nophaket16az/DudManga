@@ -3,7 +3,9 @@ export type SourceId =
   | 'darkmanga'
   | 'upmanga'
   | 'singmanga'
-  | 'slowmanga';
+  | 'slowmanga'
+  | 'sodsai'
+  | 'manga168';
 
 export type SourceFilter = 'all' | SourceId;
 
@@ -57,6 +59,22 @@ export const SOURCES: SourceConfig[] = [
     badgeColor: '#EC4899',
     supportsHtmlSearch: true,
   },
+  {
+    id: 'sodsai',
+    name: 'สดใสเมะ',
+    shortName: 'สดใส',
+    baseUrl: 'https://www.xn--l3c0azab5a2gta.com',
+    badgeColor: '#06B6D4',
+    supportsHtmlSearch: true,
+  },
+  {
+    id: 'manga168',
+    name: 'Manga168',
+    shortName: '168',
+    baseUrl: 'https://manga168x.com',
+    badgeColor: '#EF4444',
+    supportsHtmlSearch: false,
+  },
 ];
 
 export const SOURCE_MAP: Record<SourceId, SourceConfig> = {
@@ -65,6 +83,8 @@ export const SOURCE_MAP: Record<SourceId, SourceConfig> = {
   upmanga: SOURCES[2],
   singmanga: SOURCES[3],
   slowmanga: SOURCES[4],
+  sodsai: SOURCES[5],
+  manga168: SOURCES[6],
 };
 
 export function getSourceById(id: SourceId): SourceConfig {
@@ -77,5 +97,11 @@ export function detectSourceFromUrl(url: string): SourceConfig {
   if (lower.includes('up-manga.com')) return SOURCE_MAP.upmanga;
   if (lower.includes('sing-manga.com')) return SOURCE_MAP.singmanga;
   if (lower.includes('slowmanga.net')) return SOURCE_MAP.slowmanga;
+  if (lower.includes('xn--l3c0azab5a2gta.com') || lower.includes('สดใสเมะ.com')) {
+    return SOURCE_MAP.sodsai;
+  }
+  if (lower.includes('manga168x.com') || lower.includes('webtoon168.com')) {
+    return SOURCE_MAP.manga168;
+  }
   return SOURCE_MAP.gomanga;
 }

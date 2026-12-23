@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const parser = require('../.tmp-test/parser.js');
 const matcher = require('../.tmp-test/seriesMatcher.js');
 const gomanga = require('../.tmp-test/gomanga.js');
+const manga168 = require('../.tmp-test/manga168.js');
 const updaterParser = require('../.tmp-test/updaterParser.js');
 
 test('decodeHtmlEntities handles numeric and named entities', () => {
@@ -125,7 +126,73 @@ test('mergeChaptersAcrossSources merges mirrors by normalized chapter number des
   assert.equal(merged[2].mirrors.length, 2);
 });
 
-test('live: 5-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
+test('decodeManga168Images handles plain data, XOR payload, and malformed input', () => {
+  const sampleUrls = [
+    'https://server1.webtoon168.com/img-api/page1.webp',
+    'https://server1.webtoon168.com/img-api/page2.webp',
+  ];
+  assert.deepEqual(manga168.decodeManga168Images({ data: sampleUrls }, '560156', '143'), sampleUrls);
+
+  const key = 'mf7:560156:143';
+  const raw = Buffer.from(JSON.stringify(sampleUrls), 'utf8');
+  const encoded = Buffer.alloc(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    encoded[i] = raw[i] ^ key.charCodeAt(i % key.length);
+  }
+  assert.deepEqual(
+    manga168.decodeManga168Images({ p: encoded.toString('base64') }, 560156, '143.0'),
+    sampleUrls
+  );
+
+  assert.deepEqual(manga168.decodeManga168Images({ p: '!!!not-valid-base64!!!' }, 560156, '143'), []);
+});
+
+test('live: sodsai catalog, search, detail, and chapter parsing', async () => {
+  const catalog = await gomanga.fetchSourceCatalog('sodsai', 1, true);
+  assert.ok(catalog.items.length >= 15, `expected >=15 sodsai items, got ${catalog.items.length}`);
+  assert.equal(catalog.hasNextPage, true);
+
+  const search = await gomanga.searchSource('sodsai', 'Kagurabachi', true);
+  assert.ok(search.length >= 1, 'expected sodsai Kagurabachi search result');
+
+  const detail = await gomanga.fetchMangaDetail(catalog.items[0].url);
+  assert.ok(detail.chapters.length >= 1, 'expected sodsai detail chapters >= 1');
+
+  const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
+  assert.ok(chapter.images.length >= 1, 'expected sodsai chapter images >= 1');
+});
+
+test('live: manga168 catalog, search, detail, chapter, and image referer', async () => {
+  const catalog = await gomanga.fetchSourceCatalog('manga168', 1, true);
+  assert.ok(catalog.items.length >= 15, `expected >=15 manga168 items, got ${catalog.items.length}`);
+  assert.equal(catalog.hasNextPage, true);
+  assert.ok(
+    catalog.items.every((i) => i.type === 'Manga'),
+    'expected every manga168 manga-only catalog item to have type Manga'
+  );
+
+  const search = await gomanga.searchSource('manga168', 'Kagurabachi', true);
+  assert.ok(
+    search.some((i) => i.url.includes('/manga/kagurabachi')),
+    'expected manga168 Kagurabachi search result'
+  );
+
+  const detail = await gomanga.fetchMangaDetail('https://manga168x.com/manga/kagurabachi');
+  assert.ok(detail.chapters.length >= 50, `expected >=50 chapters, got ${detail.chapters.length}`);
+
+  const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
+  assert.ok(chapter.images.length >= 1, 'expected manga168 chapter images >= 1');
+  assert.ok(chapter.seriesUrl, 'expected manga168 chapter seriesUrl');
+  assert.ok(chapter.prevUrl, 'expected manga168 latest chapter to have prevUrl');
+
+  const imgRes = await fetch(chapter.images[0], {
+    headers: { Referer: 'https://manga168x.com/', 'User-Agent': gomanga.USER_AGENT },
+  });
+  assert.equal(imgRes.status, 200, `expected image HTTP 200, got ${imgRes.status}`);
+  assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
+});
+
+test('live: 7-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
   const catalog = await gomanga.fetchAggregatedCatalog('all', 1, true);
   assert.ok(catalog.items.length >= 20, `expected >=20 aggregated items, got ${catalog.items.length}`);
 
@@ -138,5 +205,5 @@ test('live: 5-source catalog merges screenshot duplicates and syncs Kagurabachi'
   const search = await gomanga.searchAllSources('Kagurabachi', 'all', true);
   assert.ok(search.length >= 1, 'expected Kagurabachi search result');
   const kagura = search.find((item) => item.title.toLowerCase().includes('kagurabachi')) ?? search[0];
-  assert.ok((kagura.linkedSources?.length ?? 0) >= 2, 'expected Kagurabachi to link >=2 sources');
+  assert.ok((kagura.linkedSources?.length ?? 0) >= 3, 'expected Kagurabachi to link >=3 sources');
 });

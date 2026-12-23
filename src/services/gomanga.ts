@@ -14,6 +14,12 @@ import {
 } from './seriesMatcher';
 import { createChapterCache } from './chapterCache';
 import {
+  fetchManga168Catalog,
+  fetchManga168Chapter,
+  fetchManga168Detail,
+  searchManga168,
+} from './manga168';
+import {
   detectSourceFromUrl,
   getSourceById,
   SOURCES,
@@ -118,6 +124,9 @@ export async function fetchSourceCatalog(
   mangaOnly = true,
   signal?: AbortSignal
 ): Promise<PaginatedCards> {
+  if (sourceId === 'manga168') {
+    return fetchManga168Catalog(page, mangaOnly, signal);
+  }
   const src = getSourceById(sourceId);
   const safePage = Math.max(1, Math.floor(page));
   const params: string[] = [];
@@ -189,6 +198,10 @@ export async function searchSource(
 ): Promise<MangaCardItem[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
+
+  if (sourceId === 'manga168') {
+    return searchManga168(trimmed, mangaOnly, signal);
+  }
 
   const src = getSourceById(sourceId);
   try {
@@ -289,6 +302,9 @@ export async function fetchMangaDetail(
   signal?: AbortSignal
 ): Promise<MangaDetail> {
   const source = detectSourceFromUrl(seriesUrl);
+  if (source.id === 'manga168') {
+    return fetchManga168Detail(seriesUrl, signal);
+  }
   const html = await fetchHtml(seriesUrl, signal);
   return parseMangaDetail(html, seriesUrl, source.id);
 }
@@ -298,6 +314,13 @@ export async function fetchChapter(
   signal?: AbortSignal
 ): Promise<ChapterData> {
   const source = detectSourceFromUrl(chapterUrl);
+  if (source.id === 'manga168') {
+    const chapter = await fetchManga168Chapter(chapterUrl, signal);
+    if (chapter.seriesUrl) {
+      chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
+    }
+    return chapter;
+  }
   const html = await fetchHtml(chapterUrl, signal);
   const chapter = parseChapter(html, chapterUrl, source.id);
   if (chapter.seriesUrl) {
