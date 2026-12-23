@@ -1,5 +1,9 @@
+const fs = require('fs');
+const path = require('path');
 const {
   withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
   withGradleProperties,
 } = require('@expo/config-plugins');
 
@@ -11,6 +15,15 @@ function setGradleProperty(props, key, value) {
     props.push({ type: 'property', key, value });
   }
 }
+
+const PROGUARD_MARKER = '# DudManga JNI & Expo keep rules';
+const PROGUARD_RULES = `
+${PROGUARD_MARKER}
+-keep class expo.modules.** { *; }
+-keep class com.swmansion.rnscreens.** { *; }
+-keep class com.th3rdwave.safeareacontext.** { *; }
+-keep class com.reactnativecommunity.asyncstorage.** { *; }
+`;
 
 module.exports = function withAndroidNativeLibs(config) {
   config = withAndroidManifest(config, (mod) => {
@@ -39,6 +52,39 @@ module.exports = function withAndroidNativeLibs(config) {
     );
     return mod;
   });
+
+  // Ensure CMake MD5-hashes long paths on Windows when LongPathsEnabled is disabled.
+  config = withAppBuildGradle(config, (mod) => {
+    const contents = mod.modResults.contents;
+    if (!contents.includes('CMAKE_OBJECT_PATH_MAX')) {
+      const target = /(buildConfigField\s+"String",\s+"REACT_NATIVE_RELEASE_LEVEL"[^\n]*\n)/;
+      if (target.test(contents)) {
+        mod.modResults.contents = contents.replace(
+          target,
+          `$1        externalNativeBuild {\n            cmake {\n                arguments "-DCMAKE_OBJECT_PATH_MAX=245"\n            }\n        }\n`
+        );
+      }
+    }
+    return mod;
+  });
+
+  config = withDangerousMod(config, [
+    'android',
+    (mod) => {
+      const proguardPath = path.join(
+        mod.modRequest.platformProjectRoot,
+        'app',
+        'proguard-rules.pro'
+      );
+      if (fs.existsSync(proguardPath)) {
+        const current = fs.readFileSync(proguardPath, 'utf8');
+        if (!current.includes(PROGUARD_MARKER)) {
+          fs.writeFileSync(proguardPath, current + PROGUARD_RULES, 'utf8');
+        }
+      }
+      return mod;
+    },
+  ]);
 
   return config;
 };
