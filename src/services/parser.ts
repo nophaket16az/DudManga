@@ -185,9 +185,10 @@ export function parseCardList(
     const coverUrl = imgMatch ? extractImgSrc(imgMatch[0]) : '';
 
     const typeMatch = block.match(
-      /<span\s+class="(?:type|typename)\s+[^"]*"[^>]*>([\s\S]*?)<\/span>/i
+      /<span\s+class="(?:type|typename)\s+([^"]*)"[^>]*>([\s\S]*?)<\/span>/i
     );
-    const type = cleanText(typeMatch?.[1]);
+    // Sodsai leaves the label empty and names the type only in the class.
+    const type = cleanText(typeMatch?.[2]) || cleanText(typeMatch?.[1]);
 
     const epMatch = block.match(/<div\s+class="epxs"[^>]*>([\s\S]*?)<\/div>/i);
     const chapterLabel = cleanText(epMatch?.[1]);

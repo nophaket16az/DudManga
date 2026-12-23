@@ -9,6 +9,8 @@ import { COLORS } from './src/theme';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import type { MainTabParamList, RootStackParamList } from './src/navigation/types';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { CategoriesScreen } from './src/screens/CategoriesScreen';
+import { CategoryScreen } from './src/screens/CategoryScreen';
 import { SearchScreen } from './src/screens/SearchScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { MangaDetailScreen } from './src/screens/MangaDetailScreen';
@@ -54,6 +56,8 @@ function MainTabs() {
           let iconName: keyof typeof Ionicons.glyphMap = 'home-outline';
           if (route.name === 'Home') {
             iconName = focused ? 'flame' : 'flame-outline';
+          } else if (route.name === 'Categories') {
+            iconName = focused ? 'grid' : 'grid-outline';
           } else if (route.name === 'Search') {
             iconName = focused ? 'search' : 'search-outline';
           } else if (route.name === 'Library') {
@@ -67,6 +71,11 @@ function MainTabs() {
         name="Home"
         component={HomeScreen}
         options={{ title: 'อัปเดตล่าสุด' }}
+      />
+      <Tab.Screen
+        name="Categories"
+        component={CategoriesScreen}
+        options={{ title: 'หมวดหมู่' }}
       />
       <Tab.Screen
         name="Search"
@@ -96,6 +105,7 @@ export default function App() {
             }}
           >
             <Stack.Screen name="MainTabs" component={MainTabs} />
+            <Stack.Screen name="Category" component={CategoryScreen} />
             <Stack.Screen name="MangaDetail" component={MangaDetailScreen} />
             <Stack.Screen
               name="Reader"

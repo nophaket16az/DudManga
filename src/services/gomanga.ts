@@ -12,7 +12,9 @@ import {
   mergeChaptersAcrossSources,
   mergeSeriesCardsAcrossSources,
 } from './seriesMatcher';
+import { buildCatalogUrl, sourcesForCategory, type CatalogQuery } from './categories';
 import { createChapterCache } from './chapterCache';
+import { mergePagesAsTheyArrive } from './progressivePages';
 import {
   fetchManga168Catalog,
   fetchManga168Chapter,
@@ -124,70 +126,51 @@ export async function fetchSourceCatalog(
   mangaOnly = true,
   signal?: AbortSignal
 ): Promise<PaginatedCards> {
-  if (sourceId === 'manga168') {
-    return fetchManga168Catalog(page, mangaOnly, signal);
-  }
-  const src = getSourceById(sourceId);
-  const safePage = Math.max(1, Math.floor(page));
-  const params: string[] = [];
-  if (mangaOnly) params.push('type=manga');
-  params.push('order=update');
-  if (safePage > 1) params.push(`page=${safePage}`);
-  const url = `${src.baseUrl}/manga/?${params.join('&')}`;
+  return fetchCatalogPage(sourceId, { type: mangaOnly ? 'manga' : undefined, page }, signal);
+}
+
+async function fetchCatalogPage(
+  sourceId: SourceId,
+  query: CatalogQuery,
+  signal?: AbortSignal
+): Promise<PaginatedCards> {
+  const page = Math.max(1, Math.floor(query.page));
+  const url = buildCatalogUrl(sourceId, { ...query, page });
+  if (!url) return { items: [], page, hasNextPage: false, maxPage: page };
+  if (sourceId === 'manga168') return fetchManga168Catalog(url, page, query.type, signal);
   const html = await fetchHtml(url, signal);
-  return parseCardList(html, 'catalog', safePage, sourceId);
+  return parseCardList(html, 'catalog', page, sourceId);
+}
+
+export async function fetchCategoryCatalog(
+  query: CatalogQuery & { source: SourceFilter },
+  signal?: AbortSignal,
+  onPartial?: (items: MangaCardItem[]) => void
+): Promise<PaginatedCards> {
+  if (query.source !== 'all') return fetchCatalogPage(query.source, query, signal);
+  return mergePagesAsTheyArrive(
+    sourcesForCategory(query.category).map((id) => fetchCatalogPage(id, query, signal)),
+    query.page,
+    onPartial
+  );
 }
 
 export async function fetchAggregatedCatalog(
   sourceFilter: SourceFilter,
   page = 1,
   mangaOnly = true,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onPartial?: (items: MangaCardItem[]) => void
 ): Promise<PaginatedCards> {
   if (sourceFilter !== 'all') {
     return fetchSourceCatalog(sourceFilter, page, mangaOnly, signal);
   }
 
-  const settled = await Promise.allSettled(
-    SOURCES.map((src) => fetchSourceCatalog(src.id, page, mangaOnly, signal))
-  );
-
-  const succeeded: PaginatedCards[] = [];
-  let firstError: Error | null = null;
-  for (const res of settled) {
-    if (res.status === 'fulfilled') {
-      succeeded.push(res.value);
-    } else if (!firstError) {
-      firstError = res.reason instanceof Error ? res.reason : new Error(String(res.reason));
-    }
-  }
-
-  if (succeeded.length === 0) {
-    throw firstError ?? new Error('ไม่สามารถโหลดรายการจากทุกเว็บไซต์ได้');
-  }
-
-  // Interleave items across sources so every site is visible near the top.
-  const interleaved: MangaCardItem[] = [];
-  const maxLen = Math.max(0, ...succeeded.map((p) => p.items.length));
-  for (let i = 0; i < maxLen; i++) {
-    for (const pageResult of succeeded) {
-      const item = pageResult.items[i];
-      if (item) interleaved.push(item);
-    }
-  }
-
-  const merged = await new Promise<MangaCardItem[]>((resolve) => {
-    setTimeout(() => resolve(mergeSeriesCardsAcrossSources(interleaved)), 0);
-  });
-  const hasNextPage = succeeded.some((p) => p.hasNextPage);
-  const maxPage = Math.max(page, ...succeeded.map((p) => p.maxPage));
-
-  return {
-    items: merged,
+  return mergePagesAsTheyArrive(
+    SOURCES.map((src) => fetchSourceCatalog(src.id, page, mangaOnly, signal)),
     page,
-    hasNextPage,
-    maxPage,
-  };
+    onPartial
+  );
 }
 
 export async function searchSource(

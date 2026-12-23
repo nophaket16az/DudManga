@@ -1,15 +1,18 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { ComicType } from '../services/categories';
 import type { SourceId } from '../services/sources';
 import type { ChapterMirror, LinkedSeriesRef, SyncedChapter } from '../services/types';
 
 export type MainTabParamList = {
   Home: undefined;
+  Categories: undefined;
   Search: undefined;
   Library: undefined;
 };
 
 export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  Category: { categoryId?: string; type?: ComicType };
   MangaDetail: {
     seriesUrl?: string;
     resolveFromChapterUrl?: string;

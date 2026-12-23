@@ -126,6 +126,16 @@ test('mergeChaptersAcrossSources merges mirrors by normalized chapter number des
   assert.equal(merged[2].mirrors.length, 2);
 });
 
+test('parseCardList reads the type from the class when the label is empty (Sodsai)', () => {
+  const card = (label) =>
+    `<div class="bs"><div class="bsx"><a href="https://www.xn--l3c0azab5a2gta.com/manga/a/" title="A">
+      <div class="limit">${label}<img src="https://x.test/a.jpg"/></div><div class="tt">A</div></a></div></div>`;
+  const typeOf = (label) => parser.parseCardList(card(label), 'catalog', 1, 'sodsai').items[0].type;
+  assert.equal(typeOf('<span class="type Manhwa"></span>'), 'Manhwa');
+  assert.equal(typeOf('<span class="type "></span>'), '');
+  assert.equal(typeOf('<span class="typename Manga">Manga</span>'), 'Manga');
+});
+
 test('decodeManga168Images handles plain data, XOR payload, and malformed input', () => {
   const sampleUrls = [
     'https://server1.webtoon168.com/img-api/page1.webp',

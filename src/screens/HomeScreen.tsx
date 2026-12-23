@@ -54,12 +54,17 @@ export function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Some sites are on screen while slower ones are still loading.
+  const [filling, setFilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [updateModalVisible, setUpdateModalVisible] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
 
-  const isFetchingRef = useRef(false);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // A newer load aborts the previous one, so late results never replace newer ones.
+  const requestRef = useRef<AbortController | null>(null);
   const lastFetchedRef = useRef<number>(0);
 
   const loadPage = useCallback(
@@ -69,11 +74,15 @@ export function HomeScreen() {
       srcFilter: SourceFilter,
       onlyManga: boolean
     ) => {
-      if (isFetchingRef.current && mode === 'more') return;
-      isFetchingRef.current = true;
+      if (requestRef.current && mode === 'more') return;
+      requestRef.current?.abort();
+      const request = new AbortController();
+      requestRef.current = request;
+      setFilling(false);
 
       if (mode === 'initial') {
         setLoading(true);
+        setItems([]);
         setError(null);
       } else if (mode === 'refresh') {
         setRefreshing(true);
@@ -82,28 +91,51 @@ export function HomeScreen() {
         setLoadingMore(true);
       }
 
+      const previous = mode === 'more' ? itemsRef.current : [];
+      // A refresh keeps the current list until everything has arrived, so it never shrinks.
+      const showPartials = mode !== 'refresh' || itemsRef.current.length === 0;
+      const showItems = (loaded: MangaCardItem[]) =>
+        setItems(mergeSeriesCardsAcrossSources([...previous, ...loaded]));
+
       try {
-        const result = await fetchAggregatedCatalog(srcFilter, targetPage, onlyManga);
-        if (mode === 'initial' || mode === 'refresh') {
-          setItems(mergeSeriesCardsAcrossSources(result.items));
+        const result = await fetchAggregatedCatalog(
+          srcFilter,
+          targetPage,
+          onlyManga,
+          request.signal,
+          showPartials
+            ? (partial) => {
+                if (request.signal.aborted) return;
+                showItems(partial);
+                setLoading(false);
+                setFilling(true);
+              }
+            : undefined
+        );
+        if (request.signal.aborted) return;
+        showItems(result.items);
+        if (mode !== 'more') {
           const now = Date.now();
           lastFetchedRef.current = now;
           setLastUpdatedAt(now);
-        } else {
-          setItems((prev) => mergeSeriesCardsAcrossSources([...prev, ...result.items]));
         }
         setPage(result.page);
         setHasNextPage(result.hasNextPage);
       } catch (err) {
+        if (request.signal.aborted) return;
         const message = err instanceof Error ? err.message : 'โหลดข้อมูลไม่สำเร็จ';
         if (mode === 'initial' || mode === 'refresh') {
           setError(message);
         }
       } finally {
-        isFetchingRef.current = false;
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        // An aborted load leaves these to the load that replaced it.
+        if (requestRef.current === request) {
+          requestRef.current = null;
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+          setFilling(false);
+        }
       }
     },
     []
@@ -130,7 +162,8 @@ export function HomeScreen() {
   // Auto-refresh quietly when returning to the app after > 2 minutes.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && Date.now() - lastFetchedRef.current > AUTO_REFRESH_MS) {
+      const stale = Date.now() - lastFetchedRef.current > AUTO_REFRESH_MS;
+      if (state === 'active' && stale && !requestRef.current) {
         void loadPage(1, 'refresh', selectedSource, mangaOnly);
       }
     });
@@ -138,10 +171,10 @@ export function HomeScreen() {
   }, [loadPage, selectedSource, mangaOnly]);
 
   const handleLoadMore = useCallback(() => {
-    if (!loading && !refreshing && !loadingMore && hasNextPage) {
+    if (!loading && !refreshing && !loadingMore && !filling && hasNextPage) {
       void loadPage(page + 1, 'more', selectedSource, mangaOnly);
     }
-  }, [loading, refreshing, loadingMore, hasNextPage, loadPage, page, selectedSource, mangaOnly]);
+  }, [loading, refreshing, loadingMore, filling, hasNextPage, loadPage, page, selectedSource, mangaOnly]);
 
   const handlePressCard = useCallback(
     (item: MangaCardItem) => {
@@ -307,10 +340,12 @@ export function HomeScreen() {
             />
           }
           ListFooterComponent={
-            loadingMore ? (
+            loadingMore || filling ? (
               <View style={styles.footerLoader}>
                 <ActivityIndicator size="small" color={COLORS.accent} />
-                <Text style={styles.footerText}>กำลังโหลดหน้าถัดไป...</Text>
+                <Text style={styles.footerText}>
+                  {filling ? 'กำลังโหลดเว็บที่เหลือ...' : 'กำลังโหลดหน้าถัดไป...'}
+                </Text>
               </View>
             ) : !hasNextPage && items.length > 0 ? (
               <Text style={styles.endText}>สิ้นสุดรายการแล้ว</Text>

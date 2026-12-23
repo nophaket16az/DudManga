@@ -1,5 +1,6 @@
 import { decodeHtmlEntities, stripHtmlTags } from './parser';
 import { normalizeChapterNumber } from './seriesMatcher';
+import type { ComicType } from './categories';
 import { SOURCE_MAP } from './sources';
 import type {
   ChapterData,
@@ -277,13 +278,11 @@ function mapCatalogItem(item: RawCatalogItem): MangaCardItem | null {
 }
 
 export async function fetchManga168Catalog(
-  page = 1,
-  mangaOnly = true,
+  url: string,
+  page: number,
+  type?: ComicType,
   signal?: AbortSignal
 ): Promise<PaginatedCards> {
-  const safePage = Math.max(1, Math.floor(page));
-  const typeParam = mangaOnly ? '&type=manga' : '';
-  const url = `${MANGA168_BASE}/api/manga/catalog?view=titles&sort=latest&page=${safePage}${typeParam}`;
   const json = await fetchJson<RawCatalogResponse>(url, signal);
 
   const rawItems = Array.isArray(json?.data?.items) ? json.data.items : [];
@@ -291,15 +290,15 @@ export async function fetchManga168Catalog(
   for (const raw of rawItems) {
     const mapped = mapCatalogItem(raw);
     if (!mapped) continue;
-    if (mangaOnly && mapped.type.toLowerCase() !== 'manga') continue;
+    if (type && mapped.type.toLowerCase() !== type) continue;
     items.push(mapped);
   }
 
-  const totalPages = Math.max(safePage, Number(json?.data?.totalPages) || safePage);
+  const totalPages = Math.max(page, Number(json?.data?.totalPages) || page);
   return {
     items,
-    page: safePage,
-    hasNextPage: safePage < totalPages,
+    page,
+    hasNextPage: page < totalPages,
     maxPage: totalPages,
   };
 }
