@@ -2,7 +2,8 @@
   "expo": {
     "name": "DudManga",
     "slug": "gomanga-app",
-    "version": "1.2.7",
+    "scheme": "dudmanga",
+    "version": "1.2.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +18,7 @@
     },
     "android": {
       "package": "com.gomanga.reader",
-      "versionCode": 12,
+      "versionCode": 13,
       "adaptiveIcon": {
         "backgroundColor": "#0B0D12",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -30,7 +31,26 @@
     },
     "plugins": [
       "expo-image",
-      "./plugins/with-android-native-libs.js"
+      "./plugins/with-android-native-libs.js",
+      "./plugins/with-android-widget-links.js",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "BookmarkWidget",
+              "label": "DudManga บุ๊กมาร์ก",
+              "description": "ตอนใหม่ของเรื่องที่บุ๊กมาร์กไว้ ยืดให้ใหญ่ขึ้นเพื่อดูหลายเรื่อง",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 3600000
+            }
+          ]
+        }
+      ]
     ]
   }
 }

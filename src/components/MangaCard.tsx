@@ -9,17 +9,17 @@ import type { MangaCardItem } from '../services/types';
 interface MangaCardProps {
   item: MangaCardItem;
   onPressItem: (item: MangaCardItem) => void;
-  onPressAllChapters?: (item: MangaCardItem) => void;
   onLongPressItem?: (item: MangaCardItem) => void;
-  showAllChaptersChip?: boolean;
 }
 
+/**
+ * Each badge is one text with its own background instead of a box around a text: a card is built
+ * while the list is moving, and fewer native views make that shorter.
+ */
 function MangaCardBase({
   item,
   onPressItem,
-  onPressAllChapters,
   onLongPressItem,
-  showAllChaptersChip = false,
 }: MangaCardProps) {
   const badgeColor = getTypeBadgeColor(item.type);
 
@@ -55,42 +55,33 @@ function MangaCardBase({
         )}
 
         {item.type ? (
-          <View style={[styles.typeBadge, { backgroundColor: badgeColor }]}>
-            <Text style={styles.typeText} numberOfLines={1}>
-              {item.type}
-            </Text>
-          </View>
+          <Text style={[styles.typeBadge, { backgroundColor: badgeColor }]} numberOfLines={1}>
+            {item.type}
+          </Text>
         ) : null}
 
-        {item.extraChaptersCount && item.extraChaptersCount > 0 ? (
-          <View style={styles.extraBadge}>
-            <Text style={styles.extraText}>+{item.extraChaptersCount} ตอน</Text>
-          </View>
+        {item.hasUnread ? (
+          <Text style={styles.newBadge}>ใหม่</Text>
+        ) : item.extraChaptersCount && item.extraChaptersCount > 0 ? (
+          <Text style={styles.extraBadge}>+{item.extraChaptersCount} ตอน</Text>
         ) : item.rating ? (
-          <View style={styles.ratingBadge}>
-            <Ionicons name="star" size={10} color={COLORS.warning} />
-            <Text style={styles.ratingText}>{item.rating}</Text>
-          </View>
+          <Text style={styles.ratingBadge}>
+            <Text style={styles.ratingStar}>★</Text> {item.rating}
+          </Text>
         ) : null}
 
-        <View style={styles.sourceBadgeRow}>
-          {visibleSources.map((sid) => {
+        <Text style={styles.sources} numberOfLines={1}>
+          {visibleSources.map((sid, index) => {
             const cfg = getSourceById(sid);
             return (
-              <View
-                key={sid}
-                style={[styles.sourcePill, { backgroundColor: cfg.badgeColor }]}
-              >
-                <Text style={styles.sourcePillText}>{cfg.shortName}</Text>
-              </View>
+              <Text key={sid}>
+                {index > 0 ? '  ' : ''}
+                <Text style={{ color: cfg.badgeColor }}>●</Text> {cfg.shortName}
+              </Text>
             );
           })}
-          {extraSourcesCount > 0 ? (
-            <View style={styles.sourceMorePill}>
-              <Text style={styles.sourcePillText}>+{extraSourcesCount}</Text>
-            </View>
-          ) : null}
-        </View>
+          {extraSourcesCount > 0 ? `  +${extraSourcesCount}` : ''}
+        </Text>
       </View>
 
       <View style={styles.meta}>
@@ -98,48 +89,17 @@ function MangaCardBase({
           {item.title}
         </Text>
 
-        <View style={styles.footerRow}>
-          {item.chapterLabel ? (
-            <View style={styles.chapterPill}>
-              <Text style={styles.chapterText} numberOfLines={1}>
-                {item.chapterLabel}
-              </Text>
-            </View>
-          ) : (
-            <View />
-          )}
-
-          {showAllChaptersChip && onPressAllChapters ? (
-            <Pressable
-              hitSlop={8}
-              onPress={(e) => {
-                e.stopPropagation?.();
-                onPressAllChapters(item);
-              }}
-              style={({ pressed }) => [styles.allBtn, pressed && styles.allBtnPressed]}
-            >
-              <Text style={styles.allBtnText}>ทุกตอน</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        {item.chapterLabel ? (
+          <Text style={styles.chapter} numberOfLines={1}>
+            {item.chapterLabel}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   );
 }
 
 export const MangaCard = memo(MangaCardBase);
-
-/**
- * List settings for a two-column grid of cards. The numbers count rows, not cards: adding several
- * rows in one go blocks the screen long enough to see, so rows are added one at a time, further ahead.
- */
-export const CARD_GRID_PROPS = {
-  initialNumToRender: 4,
-  maxToRenderPerBatch: 1,
-  windowSize: 7,
-  updateCellsBatchingPeriod: 50,
-  removeClippedSubviews: true,
-} as const;
 
 const styles = StyleSheet.create({
   card: {
@@ -174,12 +134,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2.5,
     borderRadius: 6,
-  },
-  typeText: {
+    overflow: 'hidden',
     color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.2,
+  },
+  newBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+    overflow: 'hidden',
+    color: COLORS.bg,
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   extraBadge: {
     position: 'absolute',
@@ -191,8 +163,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-  },
-  extraText: {
+    overflow: 'hidden',
     color: COLORS.accent,
     fontSize: 10,
     fontWeight: '700',
@@ -201,41 +172,28 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
     backgroundColor: 'rgba(11, 13, 18, 0.84)',
     paddingHorizontal: 6,
     paddingVertical: 2.5,
     borderRadius: 6,
-  },
-  ratingText: {
+    overflow: 'hidden',
     color: COLORS.text,
     fontSize: 10.5,
     fontWeight: '700',
   },
-  sourceBadgeRow: {
+  ratingStar: {
+    color: COLORS.warning,
+  },
+  sources: {
     position: 'absolute',
     bottom: 6,
     left: 6,
-    right: 6,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-  },
-  sourcePill: {
-    paddingHorizontal: 5.5,
-    paddingVertical: 2,
-    borderRadius: 5,
-    opacity: 0.94,
-  },
-  sourceMorePill: {
-    paddingHorizontal: 5.5,
-    paddingVertical: 2,
-    borderRadius: 5,
-    backgroundColor: 'rgba(11, 13, 18, 0.85)',
-  },
-  sourcePillText: {
+    maxWidth: '94%',
+    backgroundColor: 'rgba(11, 13, 18, 0.84)',
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+    overflow: 'hidden',
     color: '#FFFFFF',
     fontSize: 9.5,
     fontWeight: '800',
@@ -254,38 +212,16 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     minHeight: 34,
   },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  chapterPill: {
+  chapter: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
     backgroundColor: COLORS.accentSoft,
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
-    flexShrink: 1,
-  },
-  chapterText: {
+    overflow: 'hidden',
     color: COLORS.accent,
     fontSize: 10.5,
     fontWeight: '700',
-  },
-  allBtn: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  allBtnPressed: {
-    opacity: 0.7,
-  },
-  allBtnText: {
-    color: COLORS.textSecondary,
-    fontSize: 10,
-    fontWeight: '600',
   },
 });

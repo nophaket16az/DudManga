@@ -8,6 +8,7 @@
     "@react-navigation/bottom-tabs": "^7.24.0",
     "@react-navigation/native": "^7.5.5",
     "@react-navigation/native-stack": "^7.22.0",
+    "@shopify/flash-list": "~2.3.2",
     "expo": "~58.1.5",
     "expo-file-system": "~58.0.18",
     "expo-image": "~58.0.19",
@@ -15,6 +16,7 @@
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-android-widget": "^0.26.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0"
   },
@@ -30,7 +32,7 @@
     "typecheck": "tsc --noEmit",
     "build:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1",
     "serve:update": "node scripts/serve-update.mjs",
-    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/manga168.ts src/services/blackcat.ts src/services/bullymanga.ts src/services/nanomanga.ts src/services/gomanga.ts src/services/updaterParser.ts src/services/readerLayout.ts src/services/chapterCache.ts src/services/categories.ts src/services/progressivePages.ts src/services/bookmarkUpdates.ts && node --test tests/scraper.test.mjs tests/reader.test.mjs tests/categories.test.mjs tests/progressive.test.mjs tests/bookmarks.test.mjs"
+    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/manga168.ts src/services/blackcat.ts src/services/bullymanga.ts src/services/nanomanga.ts src/services/gomanga.ts src/services/updaterParser.ts src/services/readerLayout.ts src/services/chapterCache.ts src/services/categories.ts src/services/progressivePages.ts src/services/bookmarkUpdates.ts src/services/bookmarkWidget.ts && node --test tests/scraper.test.mjs tests/reader.test.mjs tests/categories.test.mjs tests/progressive.test.mjs tests/bookmarks.test.mjs tests/widget.test.mjs"
   },
   "private": true
 }

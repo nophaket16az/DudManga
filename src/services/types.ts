@@ -26,6 +26,8 @@ export interface MangaCardItem {
   canonicalKey?: string;
   linkedSources?: LinkedSeriesRef[];
   extraChaptersCount?: number;
+  /** Shows the "ใหม่" badge: a bookmark with a chapter that has not been read yet. */
+  hasUnread?: boolean;
   recentChapters?: RecentChapterRef[];
 }
 

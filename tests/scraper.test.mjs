@@ -231,6 +231,7 @@ test('live: blackcat catalog, search, detail (>20 chapters), chapter, and image'
 
   const detail = await gomanga.fetchMangaDetail('https://mangablackcat.com/manga/kagurabachi');
   assert.ok(detail.chapters.length >= 50, `expected >=50 blackcat chapters, got ${detail.chapters.length}`);
+  assert.match(detail.chapters[0].date, /^\d{4}-\d{2}-\d{2}$/);
 
   const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
   assert.ok(chapter.images.length >= 1, 'expected blackcat chapter images >= 1');

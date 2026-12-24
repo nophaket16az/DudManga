@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   AppState,
   Dimensions,
-  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -38,7 +37,7 @@ import {
 } from '../services/updater';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
+import { CardGrid } from '../components/CardGrid';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 import { SourcePickerModal } from '../components/SourcePickerModal';
 import { UpdateModal } from '../components/UpdateModal';
@@ -229,15 +228,6 @@ export function HomeScreen() {
     [navigation]
   );
 
-  const renderItem = useCallback(
-    ({ item }: { item: MangaCardItem }) => (
-      <View style={styles.gridItem}>
-        <MangaCard item={item} onPressItem={handlePressCard} />
-      </View>
-    ),
-    [handlePressCard]
-  );
-
   const merged = selectedSource === 'all';
   const mergedLabel = `รวม ${mergedSources.length} เว็บ`;
 
@@ -363,17 +353,9 @@ export function HomeScreen() {
           onRetry={() => reload('initial')}
         />
       ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.id}
-          numColumns={2}
-          renderItem={renderItem}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={[
-            styles.listContent,
-            items.length === 0 && styles.emptyContent,
-          ]}
-          {...CARD_GRID_PROPS}
+        <CardGrid
+          items={items}
+          onPressItem={handlePressCard}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -384,7 +366,6 @@ export function HomeScreen() {
             />
           }
           onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.5}
           ListEmptyComponent={
             <EmptyView
               icon="newspaper-outline"
@@ -558,21 +539,6 @@ const styles = StyleSheet.create({
   },
   sourceChipTextActive: {
     color: '#0B0D12',
-  },
-  listContent: {
-    padding: 12,
-    paddingBottom: 24,
-  },
-  emptyContent: {
-    flexGrow: 1,
-  },
-  row: {
-    gap: 10,
-    marginBottom: 10,
-  },
-  gridItem: {
-    flex: 1,
-    maxWidth: '50%',
   },
   footerLoader: {
     flexDirection: 'row',

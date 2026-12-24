@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -25,7 +24,7 @@ import { appendSeriesCards } from '../services/seriesMatcher';
 import { getSourceById, type SourceFilter } from '../services/sources';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
+import { CardGrid } from '../components/CardGrid';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type LoadMode = 'initial' | 'refresh' | 'more';
@@ -125,15 +124,6 @@ export function CategoryScreen() {
     [navigation]
   );
 
-  const renderItem = useCallback(
-    ({ item }: { item: MangaCardItem }) => (
-      <View style={styles.gridItem}>
-        <MangaCard item={item} onPressItem={handlePressCard} />
-      </View>
-    ),
-    [handlePressCard]
-  );
-
   const title = category?.label ?? COMIC_TYPES.find((t) => t.id === type)?.label ?? 'ทุกประเภท';
 
   return (
@@ -194,14 +184,10 @@ export function CategoryScreen() {
       ) : error && items.length === 0 ? (
         <ErrorView message={error} onRetry={() => void load(1, 'initial')} />
       ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.id}
-          numColumns={2}
-          renderItem={renderItem}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={{ flexGrow: 1, padding: 12, paddingBottom: 24 + insets.bottom }}
-          {...CARD_GRID_PROPS}
+        <CardGrid
+          items={items}
+          onPressItem={handlePressCard}
+          bottomInset={insets.bottom}
           refreshControl={
             <RefreshControl
               refreshing={loading === 'refresh'}
@@ -214,7 +200,6 @@ export function CategoryScreen() {
           onEndReached={() => {
             if (!loading && !error && hasNextPage) void load(page + 1, 'more');
           }}
-          onEndReachedThreshold={0.5}
           ListEmptyComponent={
             <EmptyView
               icon="albums-outline"
@@ -286,14 +271,6 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: COLORS.bg,
-  },
-  row: {
-    gap: 10,
-    marginBottom: 10,
-  },
-  gridItem: {
-    flex: 1,
-    maxWidth: '50%',
   },
   footer: {
     paddingVertical: 16,

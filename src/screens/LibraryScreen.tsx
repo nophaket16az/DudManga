@@ -16,25 +16,24 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import {
-  chapterPagesFor,
-  checkBookmarksForUpdates,
   formatDay,
+  hasUnreadChapter,
+  highestReadBySeries,
   sortBookmarks,
   type BookmarkSort,
 } from '../services/bookmarkUpdates';
-import { fetchChapterLists } from '../services/gomanga';
+import { refreshBookmarks } from '../services/bookmarkChecker';
 import { detectSourceFromUrl, getSourceById } from '../services/sources';
 import {
   clearHistory,
-  getAllLinkedSeries,
   getBookmarks,
   getHistory,
-  saveBookmarkUpdates,
+  getReadChapterKeys,
   toggleBookmark,
 } from '../services/storage';
 import type { BookmarkItem, HistoryItem, MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
+import { CardGrid } from '../components/CardGrid';
 import { EmptyView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -51,7 +50,10 @@ function formatRelativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString('th-TH');
 }
 
-function bookmarkToCard(item: BookmarkItem): MangaCardItem {
+function bookmarkToCard(
+  item: BookmarkItem,
+  highestRead: ReadonlyMap<string, number>
+): MangaCardItem {
   const day = item.latestChapterAt !== undefined ? formatDay(item.latestChapterAt) : '';
   return {
     id: item.canonicalKey || item.seriesUrl,
@@ -62,6 +64,7 @@ function bookmarkToCard(item: BookmarkItem): MangaCardItem {
     type: item.type,
     chapterLabel: [item.latestChapter, day].filter(Boolean).join(' • ') || 'บุ๊กมาร์กแล้ว',
     isChapterLink: false,
+    hasUnread: hasUnreadChapter(item, highestRead),
     canonicalKey: item.canonicalKey,
     linkedSources: item.linkedSources,
   };
@@ -72,6 +75,7 @@ export function LibraryScreen() {
   const [tab, setTab] = useState<'bookmarks' | 'history'>('bookmarks');
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [highestRead, setHighestRead] = useState<ReadonlyMap<string, number>>(new Map());
   const [sort, setSort] = useState<BookmarkSort>('updated');
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
@@ -81,14 +85,9 @@ export function LibraryScreen() {
     checkingRef.current = true;
     setChecking(true);
     try {
-      const linked = await getAllLinkedSeries();
-      const updates = await checkBookmarksForUpdates(
-        list,
-        (b) => fetchChapterLists(chapterPagesFor(b, linked[b.canonicalKey ?? '']?.links ?? [])),
-        { force }
-      );
       // Reordered once at the end, so cards do not jump around while the sites answer.
-      if (updates.size > 0) setBookmarks(await saveBookmarkUpdates(updates));
+      const updated = await refreshBookmarks(list, { force });
+      if (updated) setBookmarks(updated);
     } finally {
       checkingRef.current = false;
       setChecking(false);
@@ -96,15 +95,20 @@ export function LibraryScreen() {
   }, []);
 
   const loadData = useCallback(async () => {
-    const [bm, hist] = await Promise.all([getBookmarks(), getHistory()]);
+    const [bm, hist, readKeys] = await Promise.all([
+      getBookmarks(),
+      getHistory(),
+      getReadChapterKeys(),
+    ]);
+    setHighestRead(highestReadBySeries(readKeys));
     setBookmarks(bm);
     setHistory(hist);
     void checkForNewChapters(bm, false);
   }, [checkForNewChapters]);
 
   const cards = useMemo(
-    () => sortBookmarks(bookmarks, sort).map(bookmarkToCard),
-    [bookmarks, sort]
+    () => sortBookmarks(bookmarks, sort).map((b) => bookmarkToCard(b, highestRead)),
+    [bookmarks, sort, highestRead]
   );
 
   useFocusEffect(
@@ -240,10 +244,10 @@ export function LibraryScreen() {
       ) : null}
 
       {tab === 'bookmarks' ? (
-        <FlatList
-          key="bookmarks-grid"
-          data={cards}
-          keyExtractor={(item) => item.id}
+        <CardGrid
+          items={cards}
+          onPressItem={handlePressBookmark}
+          onLongPressItem={handleLongPressBookmark}
           refreshControl={
             <RefreshControl
               refreshing={false}
@@ -253,22 +257,6 @@ export function LibraryScreen() {
               progressBackgroundColor={COLORS.surface}
             />
           }
-          numColumns={2}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={[
-            styles.gridContent,
-            bookmarks.length === 0 && styles.emptyContent,
-          ]}
-          {...CARD_GRID_PROPS}
-          renderItem={({ item }) => (
-            <View style={styles.gridItem}>
-              <MangaCard
-                item={item}
-                onPressItem={handlePressBookmark}
-                onLongPressItem={handleLongPressBookmark}
-              />
-            </View>
-          )}
           ListEmptyComponent={
             <EmptyView
               icon="bookmark-outline"
@@ -451,18 +439,6 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontSize: 12,
     fontWeight: '700',
-  },
-  gridContent: {
-    padding: 12,
-    paddingBottom: 24,
-  },
-  row: {
-    gap: 10,
-    marginBottom: 10,
-  },
-  gridItem: {
-    flex: 1,
-    maxWidth: '50%',
   },
   historyContent: {
     padding: 12,

@@ -8,6 +8,8 @@ const {
   checkBookmarksForUpdates,
   findLatestChapter,
   formatDay,
+  hasUnreadChapter,
+  highestReadBySeries,
   parseChapterDate,
   sortBookmarks,
 } = require('../.tmp-test/bookmarkUpdates.js');
@@ -30,6 +32,27 @@ test('parseChapterDate reads the date formats the sites use', () => {
   assert.equal(parseChapterDate('2026-12-23'), day(2026, 12, 23));
   assert.equal(parseChapterDate(''), undefined);
   assert.equal(parseChapterDate('เร็ว ๆ นี้'), undefined);
+});
+
+test('parseChapterDate reads relative dates and day-first dates', () => {
+  const now = new Date(2026, 11, 24, 14, 30).getTime();
+  assert.equal(parseChapterDate('วันนี้', now), day(2026, 12, 24));
+  assert.equal(parseChapterDate('เมื่อวาน', now), day(2026, 12, 23));
+  assert.equal(parseChapterDate('16 วินาที ago', now), day(2026, 12, 24));
+  assert.equal(parseChapterDate('7 นาที ago', now), day(2026, 12, 24));
+  assert.equal(parseChapterDate('20 ชั่วโมง ago', now), day(2026, 12, 23));
+  assert.equal(parseChapterDate('3 วัน', now), day(2026, 12, 21));
+  assert.equal(parseChapterDate('2 สัปดาห์', now), day(2026, 12, 10));
+  assert.equal(parseChapterDate('16/12/2026', now), day(2026, 12, 16));
+  assert.equal(parseChapterDate('09/12/2026', now), day(2026, 12, 9));
+});
+
+test('findLatestChapter dates the newest chapter, not an old one a slower site just added', () => {
+  const chapters = [ch('302', '2026-12-01'), ch('302', '2026-12-05'), ch('228', '2026-12-24')];
+  assert.deepEqual(findLatestChapter(chapters), {
+    latestChapter: 'ตอนที่ 302',
+    latestChapterAt: day(2026, 12, 1),
+  });
 });
 
 test('findLatestChapter works for sites that list the oldest chapter first', () => {
@@ -90,6 +113,39 @@ test('a check that misses the newest site never moves a bookmark back in time', 
   assert.deepEqual(older.get(list[0].seriesUrl), { checkedAt: now });
   const newer = await checkBookmarksForUpdates(list, async () => [ch('303', '2026-12-25')], { now });
   assert.equal(newer.get(list[0].seriesUrl).latestChapter, 'ตอนที่ 303');
+});
+
+test('a rounded date such as "1 สัปดาห์" does not move a chapter that was already dated', async () => {
+  const now = day(2026, 12, 24);
+  const list = [bookmark('a', { latestChapter: 'ตอนที่ 5', latestChapterAt: day(2026, 12, 11) })];
+  const updates = await checkBookmarksForUpdates(list, async () => [ch('5', '1 สัปดาห์')], { now });
+  assert.deepEqual(updates.get(list[0].seriesUrl), { checkedAt: now });
+});
+
+test('a new chapter without a date counts from the moment the app found it', async () => {
+  const now = new Date(2026, 11, 24, 14, 30).getTime();
+  const list = [
+    bookmark('known', { latestChapter: 'ตอนที่ 5', latestChapterAt: day(2026, 12, 1) }),
+    bookmark('never checked'),
+  ];
+  const updates = await checkBookmarksForUpdates(list, async () => [ch('6', '')], { now });
+  assert.deepEqual(updates.get(list[0].seriesUrl), {
+    latestChapter: 'ตอนที่ 6',
+    latestChapterAt: day(2026, 12, 24),
+    checkedAt: now,
+  });
+  assert.deepEqual(updates.get(list[1].seriesUrl), { latestChapter: 'ตอนที่ 6', checkedAt: now });
+});
+
+test('hasUnreadChapter compares the newest chapter with the furthest one read', () => {
+  const read = highestReadBySeries(new Set(['a::9', 'a::10', 'a::2', 'b: side story::3.5']));
+  const item = (canonicalKey, latestChapter) => bookmark('x', { canonicalKey, latestChapter });
+  assert.equal(hasUnreadChapter(item('a', 'ตอนที่ 11'), read), true);
+  assert.equal(hasUnreadChapter(item('a', 'ตอนที่ 10'), read), false);
+  assert.equal(hasUnreadChapter(item('A', 'ตอนที่ 10'), read), false);
+  assert.equal(hasUnreadChapter(item('b: side story', 'ตอนที่ 3.5'), read), false);
+  assert.equal(hasUnreadChapter(item('never opened', 'ตอนที่ 1'), read), true);
+  assert.equal(hasUnreadChapter(item('a', undefined), read), false);
 });
 
 test('chapterPagesFor lists every linked site once', () => {

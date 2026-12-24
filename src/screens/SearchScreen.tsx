@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  FlatList,
   Keyboard,
   Pressable,
   ScrollView,
@@ -23,7 +22,7 @@ import {
 } from '../services/storage';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
+import { CardGrid } from '../components/CardGrid';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -116,15 +115,6 @@ export function SearchScreen() {
       });
     },
     [navigation]
-  );
-
-  const renderItem = useCallback(
-    ({ item }: { item: MangaCardItem }) => (
-      <View style={styles.gridItem}>
-        <MangaCard item={item} onPressItem={handlePressCard} />
-      </View>
-    ),
-    [handlePressCard]
   );
 
   const showIdleState = !activeQuery && !loading && !error;
@@ -256,14 +246,9 @@ export function SearchScreen() {
           onRetry={() => void executeSearch(activeQuery, selectedSource, mangaOnly)}
         />
       ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.id}
-          numColumns={2}
-          renderItem={renderItem}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={[styles.listContent, items.length === 0 && styles.emptyContent]}
-          {...CARD_GRID_PROPS}
+        <CardGrid
+          items={items}
+          onPressItem={handlePressCard}
           ListHeaderComponent={
             items.length > 0 ? (
               <Text style={styles.resultMeta}>
@@ -413,26 +398,11 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 12.5,
   },
-  listContent: {
-    padding: 12,
-    paddingBottom: 24,
-  },
-  emptyContent: {
-    flexGrow: 1,
-  },
   resultMeta: {
     color: COLORS.textSecondary,
     fontSize: 12.5,
     marginBottom: 10,
-    paddingHorizontal: 2,
-  },
-  row: {
-    gap: 10,
-    marginBottom: 10,
-  },
-  gridItem: {
-    flex: 1,
-    maxWidth: '50%',
+    paddingHorizontal: 7,
   },
   pressed: {
     opacity: 0.78,

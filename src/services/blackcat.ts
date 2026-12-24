@@ -275,6 +275,10 @@ export async function fetchBlackcatDetail(
     }
   }
 
+  // The page lists the oldest chapters first; the newest one is dated only by the page's own data.
+  const updatedDay = html.match(/"dateModified"\s*:\s*"(\d{4}-\d{2}-\d{2})/)?.[1];
+  if (chapters.length > 0 && updatedDay) chapters[0] = { ...chapters[0], date: updatedDay };
+
   const info: Record<string, string> = {};
   if (type) info['Type'] = type;
 

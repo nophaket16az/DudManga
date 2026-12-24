@@ -1,5 +1,10 @@
 import React from 'react';
-import { DarkTheme, NavigationContainer, type Theme } from '@react-navigation/native';
+import {
+  createNavigationContainerRef,
+  DarkTheme,
+  NavigationContainer,
+  type Theme,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,9 +20,11 @@ import { SearchScreen } from './src/screens/SearchScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { MangaDetailScreen } from './src/screens/MangaDetailScreen';
 import { ReaderScreen } from './src/screens/ReaderScreen';
+import { useHomeScreenWidget } from './src/widget/useHomeScreenWidget';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 const APP_THEME: Theme = {
   ...DarkTheme,
@@ -92,10 +99,11 @@ function MainTabs() {
 }
 
 export default function App() {
+  const { onNavigationReady } = useHomeScreenWidget(navigationRef);
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
-        <NavigationContainer theme={APP_THEME}>
+        <NavigationContainer ref={navigationRef} theme={APP_THEME} onReady={onNavigationReady}>
           <StatusBar style="light" />
           <Stack.Navigator
             screenOptions={{
