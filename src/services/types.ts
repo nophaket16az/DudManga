@@ -28,7 +28,7 @@ export interface MangaCardItem {
   extraChaptersCount?: number;
   /** Shows the "ใหม่" badge: a bookmark with a chapter that has not been read yet. */
   hasUnread?: boolean;
-  /** Greys the card out: a bookmark whose newest chapter has been read. */
+  /** Greys the card out: the newest chapter it shows has been read. */
   isRead?: boolean;
   recentChapters?: RecentChapterRef[];
 }

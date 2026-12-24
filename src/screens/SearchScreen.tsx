@@ -23,6 +23,7 @@ import {
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
+import { useReadMarks } from '../components/useReadMarks';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -36,6 +37,7 @@ export function SearchScreen() {
   const [mangaOnly, setMangaOnly] = useState(false);
 
   const [items, setItems] = useState<MangaCardItem[]>([]);
+  const cards = useReadMarks(items);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -247,7 +249,7 @@ export function SearchScreen() {
         />
       ) : (
         <CardGrid
-          items={items}
+          items={cards}
           onPressItem={handlePressCard}
           ListHeaderComponent={
             items.length > 0 ? (

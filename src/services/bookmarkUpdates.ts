@@ -1,5 +1,5 @@
-import { normalizeChapterNumber } from './seriesMatcher';
-import type { BookmarkItem, ChapterSummary, LinkedSeriesRef } from './types';
+import { buildCanonicalSeriesKey, normalizeChapterNumber } from './seriesMatcher';
+import type { BookmarkItem, ChapterSummary, LinkedSeriesRef, MangaCardItem } from './types';
 
 export type BookmarkSort = 'updated' | 'added';
 
@@ -116,6 +116,20 @@ export function isCaughtUp(
   highestRead: ReadonlyMap<string, number>
 ): boolean {
   return chapterNumber(bookmark.latestChapter) >= 0 && !hasUnreadChapter(bookmark, highestRead);
+}
+
+/** Marks the cards whose newest chapter has been read. All others stay the same objects. */
+export function markReadCards(
+  cards: MangaCardItem[],
+  highestRead: ReadonlyMap<string, number>
+): MangaCardItem[] {
+  if (highestRead.size === 0) return cards;
+  return cards.map((card) => {
+    const key = (card.canonicalKey || buildCanonicalSeriesKey(card.title)).trim().toLowerCase();
+    const read = highestRead.get(key);
+    const newest = normalizeChapterNumber(undefined, card.chapterLabel);
+    return read !== undefined && newest && Number(newest) <= read ? { ...card, isRead: true } : card;
+  });
 }
 
 /** The same title can be weeks ahead on another site, so every linked site counts. */

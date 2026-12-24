@@ -38,6 +38,7 @@ import {
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
+import { useReadMarks } from '../components/useReadMarks';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 import { SourcePickerModal } from '../components/SourcePickerModal';
 import { UpdateModal } from '../components/UpdateModal';
@@ -62,6 +63,7 @@ export function HomeScreen() {
   const [mangaOnly, setMangaOnly] = useState(false);
 
   const [items, setItems] = useState<MangaCardItem[]>([]);
+  const cards = useReadMarks(items);
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
@@ -354,7 +356,7 @@ export function HomeScreen() {
         />
       ) : (
         <CardGrid
-          items={items}
+          items={cards}
           onPressItem={handlePressCard}
           refreshControl={
             <RefreshControl

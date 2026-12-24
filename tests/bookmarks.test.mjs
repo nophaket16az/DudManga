@@ -11,6 +11,7 @@ const {
   hasUnreadChapter,
   highestReadBySeries,
   isCaughtUp,
+  markReadCards,
   parseChapterDate,
   sortBookmarks,
 } = require('../.tmp-test/bookmarkUpdates.js');
@@ -157,6 +158,23 @@ test('isCaughtUp needs a known newest chapter that was read', () => {
   assert.equal(isCaughtUp(item('never opened', 'ตอนที่ 1'), read), false);
   assert.equal(isCaughtUp(item('a', undefined), read), false);
   assert.equal(isCaughtUp(item('never opened', 'จบแล้ว'), read), false);
+});
+
+test('markReadCards marks cards whose newest shown chapter was read and keeps the others', () => {
+  const card = (title, chapterLabel, extra = {}) => ({ id: title, title, chapterLabel, ...extra });
+  const read = highestReadBySeries(new Set(['solo leveling::77', 'merged key::5']));
+  const cards = [
+    card('Solo Leveling', 'ตอนที่ 77'),
+    card('Solo Leveling', 'ตอนที่ 78'),
+    card('Some Title', 'ตอนที่ 5', { canonicalKey: 'merged key' }),
+    card('Never Opened', 'ตอนที่ 1'),
+    card('Solo Leveling', ''),
+  ];
+  const marked = markReadCards(cards, read);
+  assert.deepEqual(marked.map((c) => Boolean(c.isRead)), [true, false, true, false, false]);
+  // Cards that stay the same object are not drawn again.
+  assert.equal(marked[1], cards[1]);
+  assert.equal(markReadCards(cards, new Map()), cards);
 });
 
 test('chapterPagesFor lists every linked site once', () => {
