@@ -242,9 +242,6 @@ export async function fetchBullyDetail(
     ? typeMatch[1].charAt(0).toUpperCase() + typeMatch[1].slice(1).toLowerCase()
     : '';
 
-  const ratingMatch = body.match(/<dt>คะแนน<\/dt>\s*<dd[^>]*>([\d.]+)/i);
-  const rating = ratingMatch?.[1] ?? '';
-
   const genres: string[] = [];
   const chipsMatch = body.match(/class="chips"[^>]*>([\s\S]*?)<\/div>/i);
   if (chipsMatch) {
@@ -316,7 +313,6 @@ export async function fetchBullyDetail(
     title,
     altTitles: '',
     coverUrl,
-    rating,
     synopsis,
     status: '',
     type,
@@ -377,10 +373,11 @@ export async function fetchBullyChapter(
     }
   }
 
-  const prevMatch = rsc.match(/"prev":"([^"]*)"/);
-  const nextMatch = rsc.match(/"next":"([^"]*)"/);
-  const prevUrl = prevMatch?.[1] ? toAbsoluteUrl(prevMatch[1]) : null;
-  const nextUrl = nextMatch?.[1] ? toAbsoluteUrl(nextMatch[1]) : null;
+  // The page also holds "prev" and "next" as button labels, so only paths count.
+  const prevMatch = rsc.match(/"prev":"(\/[^"]+)"/);
+  const nextMatch = rsc.match(/"next":"(\/[^"]+)"/);
+  const prevUrl = prevMatch ? toAbsoluteUrl(prevMatch[1]) : null;
+  const nextUrl = nextMatch ? toAbsoluteUrl(nextMatch[1]) : null;
 
   const numMatch = rsc.match(/"num":"([^"]+)"/) ?? chapterUrl.match(/-ep0*(\d+(?:\.\d+)?)/i);
   const rawNum = numMatch?.[1] ?? '';

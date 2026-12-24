@@ -65,12 +65,12 @@ function MangaCardBase({
 
         {item.hasUnread ? (
           <Text style={styles.newBadge}>ใหม่</Text>
+        ) : item.isBookmarked ? (
+          <Text style={styles.bookmarkBadge} numberOfLines={1}>
+            <Ionicons name="bookmark" size={11} /> บุ๊กมาร์กแล้ว
+          </Text>
         ) : item.extraChaptersCount && item.extraChaptersCount > 0 ? (
           <Text style={styles.extraBadge}>+{item.extraChaptersCount} ตอน</Text>
-        ) : item.rating ? (
-          <Text style={styles.ratingBadge}>
-            <Text style={styles.ratingStar}>★</Text> {item.rating}
-          </Text>
         ) : null}
 
         <Text style={styles.sources} numberOfLines={1}>
@@ -160,6 +160,19 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '800',
   },
+  bookmarkBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 7,
+    overflow: 'hidden',
+    color: COLORS.bg,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
   extraBadge: {
     position: 'absolute',
     top: 8,
@@ -174,22 +187,6 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontSize: 10,
     fontWeight: '700',
-  },
-  ratingBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: 'rgba(11, 13, 18, 0.84)',
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 6,
-    overflow: 'hidden',
-    color: COLORS.text,
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  ratingStar: {
-    color: COLORS.warning,
   },
   sources: {
     position: 'absolute',

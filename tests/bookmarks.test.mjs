@@ -26,6 +26,8 @@ const bookmark = (title, extra = {}) => ({
   addedAt: 0,
   ...extra,
 });
+const { parseBlackcatCardList } = require('../.tmp-test/blackcat.js');
+const { mergeSeriesCardsAcrossSources } = require('../.tmp-test/seriesMatcher.js');
 const order = (list) => list.map((b) => b.title);
 
 test('parseChapterDate reads the date formats the sites use', () => {
@@ -175,6 +177,52 @@ test('markReadCards marks cards whose newest shown chapter was read and keeps th
   // Cards that stay the same object are not drawn again.
   assert.equal(marked[1], cards[1]);
   assert.equal(markReadCards(cards, new Map()), cards);
+});
+
+const blackcatCard = (title, count) => `<article class="manga-card group">
+  <a href="https://mangablackcat.com/manga/rogue"><figure>
+    <img src="https://mangablackcat.com/storage/1.webp" alt="${title}" />
+    <span class="absolute"> ${count} ตอน </span></figure>
+    <h3 class="text-sm"> <span class="bg-info">UP</span> ${title} </h3></a></article>`;
+
+test('BlackCat cards leave out the UP badge and do not pass a chapter count off as a number', () => {
+  const [card] = parseBlackcatCardList(blackcatCard('Rogue First Prince', 68), 1).items;
+  assert.equal(card.title, 'Rogue First Prince');
+  assert.equal(card.chapterLabel, '68 ตอน');
+});
+
+test('a merged card is read once the newest chapter any site numbers is read', () => {
+  const site = (sourceId, chapterLabel) => ({
+    id: sourceId, sourceId, title: 'Rogue First Prince', url: `https://${sourceId}.test`,
+    coverUrl: '', type: '', chapterLabel, isChapterLink: false,
+  });
+  const counted = parseBlackcatCardList(blackcatCard('Rogue First Prince', 68), 1).items;
+  const read = highestReadBySeries(new Set(['rogue first prince::67']));
+  for (const cards of [[...counted, site('gomanga', 'ตอนที่ 67')], [site('gomanga', 'ตอนที่ 67'), ...counted]]) {
+    const [merged] = markReadCards(mergeSeriesCardsAcrossSources(cards), read);
+    assert.equal(merged.chapterLabel, 'ตอนที่ 67');
+    assert.equal(merged.isRead, true);
+  }
+});
+
+test('markReadCards uses the chapter count of a title that only BlackCat has', () => {
+  const cards = parseBlackcatCardList(blackcatCard('Rogue First Prince', 68), 1).items;
+  const readTo = (n) => highestReadBySeries(new Set([`rogue first prince::${n}`]));
+  assert.equal(markReadCards(cards, readTo(68))[0].isRead, true);
+  assert.equal(Boolean(markReadCards(cards, readTo(67))[0].isRead), false);
+});
+
+test('reading under the name another linked site uses counts too', () => {
+  const linkedSources = [
+    { sourceId: 'gomanga', seriesUrl: 'https://a.test', title: 'The Long Title' },
+    { sourceId: 'upmanga', seriesUrl: 'https://b.test', title: 'The Long Title of Everything' },
+  ];
+  const read = highestReadBySeries(new Set(['the long title of everything::9']));
+  const card = { id: 'x', title: 'The Long Title', canonicalKey: 'the long title', chapterLabel: 'ตอนที่ 9', linkedSources };
+  assert.equal(markReadCards([card], read)[0].isRead, true);
+  const saved = bookmark('The Long Title', { canonicalKey: 'the long title', latestChapter: 'ตอนที่ 9', linkedSources });
+  assert.equal(isCaughtUp(saved, read), true);
+  assert.equal(hasUnreadChapter(saved, read), false);
 });
 
 test('chapterPagesFor lists every linked site once', () => {

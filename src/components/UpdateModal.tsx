@@ -5,6 +5,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -178,7 +179,9 @@ export function UpdateModal({
                 {info.versionCode > 0 ? ` (build ${info.versionCode})` : ''}
               </Text>
               {info.changelog ? (
-                <Text style={styles.changelog}>{info.changelog}</Text>
+                <ScrollView style={styles.changelogBox}>
+                  <Text style={styles.changelog}>{info.changelog}</Text>
+                </ScrollView>
               ) : null}
 
               {downloading && progress ? (
@@ -292,6 +295,10 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontSize: 14,
     fontWeight: '800',
+  },
+  // Long notes scroll, so the install button stays on the screen.
+  changelogBox: {
+    maxHeight: 220,
   },
   changelog: {
     color: COLORS.textSecondary,

@@ -1,3 +1,4 @@
+import { normalizeUrl } from './parser';
 import { buildCanonicalSeriesKey, normalizeChapterNumber } from './seriesMatcher';
 import type { BookmarkItem, ChapterSummary, LinkedSeriesRef, MangaCardItem } from './types';
 
@@ -102,12 +103,46 @@ export function highestReadBySeries(readKeys: ReadonlySet<string>): Map<string, 
   return highest;
 }
 
+/**
+ * Drops the oldest "title::chapter" keys (they are saved newest first), but never the furthest
+ * chapter of a title. Without it, a finished title would count as unread again.
+ */
+export function trimReadKeys(keys: string[], max: number): string[] {
+  if (keys.length <= max) return keys;
+  const kept = keys.slice(0, max);
+  const highest = highestReadBySeries(new Set(keys));
+  const highestKept = highestReadBySeries(new Set(kept));
+  const dropped = keys.slice(max).filter((key) => {
+    const split = key.lastIndexOf('::');
+    const series = key.slice(0, split);
+    return Number(key.slice(split + 2)) === highest.get(series) && highest.get(series) !== highestKept.get(series);
+  });
+  return [...kept, ...dropped];
+}
+
+type NamedTitle = Pick<BookmarkItem, 'canonicalKey' | 'title' | 'linkedSources'>;
+
+/** The title's keys under the name that each of its sites uses. */
+function titleKeys({ canonicalKey, title, linkedSources }: NamedTitle): string[] {
+  const titles = [title, ...(linkedSources ?? []).map((l) => l.title)];
+  return [(canonicalKey ?? '').trim().toLowerCase(), ...titles.map(buildCanonicalSeriesKey)].filter(
+    Boolean
+  );
+}
+
+/**
+ * How far a title has been read, or -1. Sites can name it differently and reading is saved under
+ * the name of the site it was opened from, so the name on every linked site is looked up.
+ */
+function readUpTo(item: NamedTitle, highestRead: ReadonlyMap<string, number>): number {
+  return Math.max(-1, ...titleKeys(item).map((key) => highestRead.get(key) ?? -1));
+}
+
 export function hasUnreadChapter(
   bookmark: BookmarkItem,
   highestRead: ReadonlyMap<string, number>
 ): boolean {
-  const read = highestRead.get((bookmark.canonicalKey ?? '').trim().toLowerCase()) ?? -1;
-  return chapterNumber(bookmark.latestChapter) > read;
+  return chapterNumber(bookmark.latestChapter) > readUpTo(bookmark, highestRead);
 }
 
 /** Not the opposite of hasUnreadChapter: neither is true while the newest chapter is unknown. */
@@ -125,17 +160,67 @@ export function markReadCards(
 ): MangaCardItem[] {
   if (highestRead.size === 0) return cards;
   return cards.map((card) => {
-    const key = (card.canonicalKey || buildCanonicalSeriesKey(card.title)).trim().toLowerCase();
-    const read = highestRead.get(key);
-    const newest = normalizeChapterNumber(undefined, card.chapterLabel);
-    return read !== undefined && newest && Number(newest) <= read ? { ...card, isRead: true } : card;
+    // A title that only BlackCat has shows a chapter count, which is the best there is to go by.
+    const newest =
+      normalizeChapterNumber(undefined, card.chapterLabel) ||
+      card.chapterLabel.match(/^(\d+) ตอน$/)?.[1];
+    return newest && Number(newest) <= readUpTo(card, highestRead) ? { ...card, isRead: true } : card;
   });
 }
 
+export type BookmarkQuery = NamedTitle & Pick<BookmarkItem, 'seriesUrl'>;
+
+/** Everything a title can be recognised by: its names and its pages. */
+function identitiesOf(item: BookmarkQuery): string[] {
+  const urls = [item.seriesUrl, ...(item.linkedSources ?? []).map((l) => l.seriesUrl)];
+  return [...titleKeys(item), ...urls.map(normalizeUrl).filter(Boolean)];
+}
+
+/** The bookmark of a title, also when it was made on another site, or -1. */
+export function findBookmarkIndex(bookmarks: BookmarkItem[], item: BookmarkQuery): number {
+  const url = normalizeUrl(item.seriesUrl);
+  const samePage = url ? bookmarks.findIndex((b) => normalizeUrl(b.seriesUrl) === url) : -1;
+  if (samePage !== -1) return samePage;
+  const identities = new Set(identitiesOf(item));
+  return bookmarks.findIndex((b) => identitiesOf(b).some((id) => identities.has(id)));
+}
+
+export function markBookmarkedCards(
+  cards: MangaCardItem[],
+  bookmarks: BookmarkItem[]
+): MangaCardItem[] {
+  if (bookmarks.length === 0) return cards;
+  const bookmarked = new Set(bookmarks.flatMap(identitiesOf));
+  return cards.map((card) =>
+    identitiesOf({ ...card, seriesUrl: card.url }).some((id) => bookmarked.has(id))
+      ? { ...card, isBookmarked: true }
+      : card
+  );
+}
+
+/** Forgets the pages that the reader unlinked from a title, so they do not count as bookmarked. */
+export function unlinkFromBookmarks(
+  bookmarks: BookmarkItem[],
+  canonicalKey: string,
+  removedUrls: readonly string[]
+): BookmarkItem[] {
+  return bookmarks.map((b) =>
+    (b.canonicalKey || buildCanonicalSeriesKey(b.title)) === canonicalKey
+      ? { ...b, linkedSources: b.linkedSources?.filter((l) => !removedUrls.includes(l.seriesUrl)) }
+      : b
+  );
+}
+
 /** The same title can be weeks ahead on another site, so every linked site counts. */
-export function chapterPagesFor(bookmark: BookmarkItem, savedLinks: LinkedSeriesRef[]): string[] {
-  const links = [...(bookmark.linkedSources ?? []), ...savedLinks];
-  return [...new Set([bookmark.seriesUrl, ...links.map((l) => l.seriesUrl)])];
+export function chapterPagesFor(
+  bookmark: BookmarkItem,
+  savedLinks: LinkedSeriesRef[],
+  removedUrls: readonly string[] = []
+): string[] {
+  const links = [...(bookmark.linkedSources ?? []), ...savedLinks]
+    .map((l) => l.seriesUrl)
+    .filter((url) => !removedUrls.includes(url));
+  return [...new Set([bookmark.seriesUrl, ...links])];
 }
 
 /** What a check adds to what is already known about a bookmark. */

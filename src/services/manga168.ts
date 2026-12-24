@@ -228,7 +228,6 @@ interface RawCatalogItem {
   coverImage?: string;
   type?: string;
   latestChapter?: string | number | null;
-  rating?: number | string | null;
 }
 
 interface RawCatalogResponse {
@@ -252,8 +251,6 @@ function mapCatalogItem(item: RawCatalogItem): MangaCardItem | null {
       ? cleanChapterNum(item.latestChapter)
       : '';
   const chapterLabel = latestClean ? `ตอนที่ ${latestClean}` : '';
-  const numericRating = typeof item.rating === 'number' ? item.rating : Number(item.rating);
-  const rating = Number.isFinite(numericRating) && numericRating > 0 ? String(numericRating) : undefined;
 
   return {
     id: `manga168:${seriesUrl}`,
@@ -263,7 +260,6 @@ function mapCatalogItem(item: RawCatalogItem): MangaCardItem | null {
     coverUrl,
     type,
     chapterLabel,
-    rating,
     isChapterLink: false,
     linkedSources: [
       {
@@ -442,7 +438,6 @@ export async function fetchManga168Detail(
     title,
     altTitles: '',
     coverUrl,
-    rating: '',
     synopsis,
     status,
     type,

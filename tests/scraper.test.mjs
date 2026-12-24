@@ -114,7 +114,6 @@ test('mergeChaptersAcrossSources merges mirrors by normalized chapter number des
     title: 'Demo',
     altTitles: '',
     coverUrl: '',
-    rating: '',
     synopsis: '',
     status: '',
     type: 'Manga',

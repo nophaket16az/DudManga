@@ -37,6 +37,7 @@ import {
 import { findLatestChapter } from '../services/bookmarkUpdates';
 import {
   buildCanonicalSeriesKey,
+  combineLinks,
   extractSearchQueryFromTitle,
   mergeChaptersAcrossSources,
 } from '../services/seriesMatcher';
@@ -120,6 +121,19 @@ const ChapterRow = memo(function ChapterRowBase({
   );
 });
 
+function toLinks(card: MangaCardItem): LinkedSeriesRef[] {
+  if (card.linkedSources && card.linkedSources.length > 0) return card.linkedSources;
+  return [
+    {
+      sourceId: card.sourceId,
+      seriesUrl: card.url,
+      title: card.title,
+      latestChapter: card.chapterLabel,
+      coverUrl: card.coverUrl,
+    },
+  ];
+}
+
 export function MangaDetailScreen() {
   const insets = useSafeAreaInsets();
   const route = useRoute<DetailRouteProp>();
@@ -155,7 +169,7 @@ export function MangaDetailScreen() {
   // Manual link modal state
   const [linkModalVisible, setLinkModalVisible] = useState(false);
   const [linkQuery, setLinkQuery] = useState('');
-  const [linkResults, setLinkResults] = useState<MangaCardItem[]>([]);
+  const [linkResults, setLinkResults] = useState<LinkedSeriesRef[]>([]);
   const [linkSearching, setLinkSearching] = useState(false);
 
   const hydrateExtraDetails = useCallback(
@@ -211,14 +225,19 @@ export function MangaDetailScreen() {
       setCanonicalKey(cKey);
       setSourceDetails({ [primary.sourceId]: primary });
 
-      const savedBm = await isBookmarked(targetUrl, cKey, primary.title);
+      const savedBm = await isBookmarked({
+        seriesUrl: targetUrl,
+        canonicalKey: cKey,
+        title: primary.title,
+        linkedSources: initialLinks,
+      });
       setBookmarked(savedBm);
       setLoading(false);
 
       // Sync chapters across the other websites in the background without blocking UI.
       setSyncing(true);
       try {
-        const [savedLinks, discovered] = await Promise.all([
+        const [saved, discovered] = await Promise.all([
           getLinkedSeries(cKey),
           findLinkedSourcesForSeries(
             primary.title,
@@ -228,21 +247,18 @@ export function MangaDetailScreen() {
           ),
         ]);
 
-        const mergedLinks: LinkedSeriesRef[] = [
+        const mergedLinks = combineLinks(
           {
             sourceId: primary.sourceId,
             seriesUrl: targetUrl,
             title: primary.title,
             coverUrl: primary.coverUrl || undefined,
           },
-        ];
-        for (const candidate of [...savedLinks, ...(initialLinks ?? []), ...discovered]) {
-          if (!mergedLinks.some((l) => l.sourceId === candidate.sourceId)) {
-            mergedLinks.push(candidate);
-          }
-        }
+          [...saved.links, ...(initialLinks ?? []), ...discovered],
+          saved.removedUrls ?? []
+        );
         setLinkedSources(mergedLinks);
-        await saveLinkedSeries(cKey, primary.title, mergedLinks);
+        await saveLinkedSeries(cKey, primary.title, mergedLinks, saved.removedUrls);
         await hydrateExtraDetails(primary, mergedLinks, { [primary.sourceId]: primary });
       } finally {
         setSyncing(false);
@@ -276,11 +292,18 @@ export function MangaDetailScreen() {
             ) ?? null
           );
           if (resolvedUrl) {
-            setBookmarked(await isBookmarked(resolvedUrl, canonicalKey, detail?.title));
+            setBookmarked(
+              await isBookmarked({
+                seriesUrl: resolvedUrl,
+                canonicalKey,
+                title: detail?.title ?? '',
+                linkedSources,
+              })
+            );
           }
         }
       })();
-    }, [resolvedUrl, canonicalKey, detail?.title])
+    }, [resolvedUrl, canonicalKey, detail?.title, linkedSources])
   );
 
   const syncedChapters = useMemo<SyncedChapter[]>(() => {
@@ -385,7 +408,8 @@ export function MangaDetailScreen() {
     setLinkSearching(true);
     try {
       const results = await searchAllSources(trimmed, 'all', false);
-      setLinkResults(results);
+      // This page itself stands for its own site.
+      setLinkResults(results.flatMap(toLinks).filter((l) => l.sourceId !== detail?.sourceId));
     } finally {
       setLinkSearching(false);
     }
@@ -398,7 +422,9 @@ export function MangaDetailScreen() {
     setLinkModalVisible(false);
     setSyncing(true);
     try {
-      await hydrateExtraDetails(detail, nextLinks, sourceDetails);
+      // The site may have been linked to another title until now, so its chapters are loaded again.
+      const { [ref.sourceId]: _replaced, ...otherDetails } = sourceDetails;
+      await hydrateExtraDetails(detail, nextLinks, otherDetails);
     } finally {
       setSyncing(false);
     }
@@ -481,12 +507,6 @@ export function MangaDetailScreen() {
                 {detail.status ? (
                   <View style={styles.metaChipDark}>
                     <Text style={styles.metaChipText}>{detail.status}</Text>
-                  </View>
-                ) : null}
-                {detail.rating ? (
-                  <View style={styles.metaChipDark}>
-                    <Ionicons name="star" size={11} color={COLORS.warning} />
-                    <Text style={styles.metaChipText}>{detail.rating}</Text>
                   </View>
                 ) : null}
               </View>
@@ -812,19 +832,7 @@ export function MangaDetailScreen() {
                 </View>
               ) : (
                 <FlatList
-                  data={linkResults.flatMap((item) =>
-                    item.linkedSources && item.linkedSources.length > 0
-                      ? item.linkedSources
-                      : [
-                          {
-                            sourceId: item.sourceId,
-                            seriesUrl: item.url,
-                            title: item.title,
-                            latestChapter: item.chapterLabel,
-                            coverUrl: item.coverUrl,
-                          },
-                        ]
-                  )}
+                  data={linkResults}
                   keyExtractor={(item) => `${item.sourceId}:${item.seriesUrl}`}
                   style={styles.modalList}
                   renderItem={({ item }) => {
@@ -1244,8 +1252,12 @@ const styles = StyleSheet.create({
   chapterTitleRead: {
     color: COLORS.textSecondary,
   },
+  // Takes what the chapter number leaves over and wraps, so many sites never push it away.
   mirrorTags: {
+    flex: 1,
+    minWidth: 120,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 4,
   },
   mirrorTag: {

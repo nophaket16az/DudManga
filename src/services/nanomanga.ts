@@ -293,7 +293,6 @@ export async function fetchNanoDetail(
     title,
     altTitles,
     coverUrl,
-    rating: '',
     synopsis,
     status,
     type,
@@ -326,24 +325,16 @@ export async function fetchNanoChapter(
     (h1Match ? stripHtmlTags(h1Match[1]).replace(/\s+/g, ' ').trim() : '') ||
     (titleMatch ? decodeHtmlEntities(titleMatch[1]).replace(/\s+/g, ' ').trim() : '');
 
-  let seriesUrl: string | null = null;
-  let seriesTitle = '';
-  for (const m of body.matchAll(
-    /<a[^>]+href="(https?:\/\/nano-manga\.com\/manga\/([^"/?#]+)\/?)"[^>]*>([\s\S]*?)<\/a>/gi
-  )) {
-    if (!m[2]) continue;
-    seriesUrl = m[1];
-    seriesTitle = stripHtmlTags(m[3]).replace(/\s+/g, ' ').trim();
-    break;
-  }
+  // Links to the title are also used for buttons such as "Manga Info", so its name comes from the
+  // heading instead.
+  let seriesUrl =
+    body.match(/<a[^>]+href="(https?:\/\/nano-manga\.com\/manga\/[^"/?#]+\/?)"/i)?.[1] ?? null;
+  const seriesTitle = title.replace(/\s*[-–]?\s*ตอนที่.*$/, '').trim();
   if (!seriesUrl) {
     const stripped = chapterUrl.replace(/\/[^/]+\/?$/, '/');
     if (stripped.includes('/manga/') && stripped !== `${NANO_BASE}/manga/`) {
       seriesUrl = stripped;
     }
-  }
-  if (!seriesTitle && title) {
-    seriesTitle = title.replace(/\s*[-–]\s*ตอนที่.*$/, '').trim();
   }
 
   const prevUrl =

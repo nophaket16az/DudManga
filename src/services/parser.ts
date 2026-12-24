@@ -148,6 +148,21 @@ function extractPagination(
   return { hasNextPage: false, maxPage: currentPage };
 }
 
+/**
+ * The newest chapter of each title on a front page that lists several chapters per card, by the
+ * title's address.
+ */
+export function parseNewestChapters(html: string): Map<string, string> {
+  const newest = new Map<string, string>();
+  for (const block of extractBody(html).split(/<div\s+class="bs(?:\s+[^"]*)?"\s*>/i).slice(1)) {
+    const url = getAttrValue(block.match(/<a\b[^>]*>/i)?.[0] ?? '', 'href');
+    const label = cleanText(block.match(/<div\s+class="epxs"[^>]*>([\s\S]*?)<\/div>/i)?.[1]);
+    const number = normalizeChapterNumber(undefined, label);
+    if (url && number && !newest.has(url)) newest.set(url, `ตอนที่ ${number}`);
+  }
+  return newest;
+}
+
 export function parseCardList(
   html: string,
   source: 'author' | 'search' | 'catalog',
@@ -191,10 +206,8 @@ export function parseCardList(
     const type = cleanText(typeMatch?.[2]) || cleanText(typeMatch?.[1]);
 
     const epMatch = block.match(/<div\s+class="epxs"[^>]*>([\s\S]*?)<\/div>/i);
-    const chapterLabel = cleanText(epMatch?.[1]);
-
-    const ratingMatch = block.match(/<div\s+class="numscore"[^>]*>([\s\S]*?)<\/div>/i);
-    const rating = cleanText(ratingMatch?.[1]) || undefined;
+    // SlowManga writes "ตอนที่ ?" for a title without chapters.
+    const chapterLabel = cleanText(epMatch?.[1]).replace(/^ตอนที่\s*\?$/, '');
 
     items.push({
       id: `${sourceId}:${url}`,
@@ -204,7 +217,6 @@ export function parseCardList(
       coverUrl,
       type,
       chapterLabel,
-      rating,
       isChapterLink,
       linkedSources: isChapterLink
         ? undefined
@@ -339,10 +351,6 @@ export function parseMangaDetail(
   const thumbImgMatch = thumbMatch?.[0].match(/<img\b[^>]*>/i);
   const coverUrl = thumbImgMatch ? extractImgSrc(thumbImgMatch[0]) : '';
 
-  const ratingAttrMatch = body.match(/itemprop=["']ratingValue["'][^>]*content=["']([^"']+)["']/i);
-  const ratingTextMatch = body.match(/<div\s+class="num"[^>]*>([^<]+)<\/div>/i);
-  const rating = cleanText(ratingAttrMatch?.[1] ?? ratingTextMatch?.[1]);
-
   const synMatch = body.match(/itemprop=["']description["'][^>]*>([\s\S]*?)<\/div>/i);
   const synopsis = synMatch ? stripHtmlTags(synMatch[1]) : '';
 
@@ -419,7 +427,6 @@ export function parseMangaDetail(
     title,
     altTitles,
     coverUrl,
-    rating,
     synopsis,
     status: info['สถานะ'] ?? info['Status'] ?? '',
     type: info['ประเภท'] ?? info['Type'] ?? '',

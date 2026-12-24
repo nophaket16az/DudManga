@@ -1,7 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeUrl } from './parser';
 import { buildCanonicalSeriesKey } from './seriesMatcher';
-import type { BookmarkUpdate } from './bookmarkUpdates';
+import {
+  findBookmarkIndex,
+  trimReadKeys,
+  unlinkFromBookmarks,
+  type BookmarkQuery,
+  type BookmarkUpdate,
+} from './bookmarkUpdates';
 import { readMergedSources, SOURCES, type SourceFilter, type SourceId } from './sources';
 import type {
   BookmarkItem,
@@ -81,35 +87,22 @@ export async function getBookmarks(): Promise<BookmarkItem[]> {
   return Array.isArray(items) ? items : [];
 }
 
-export async function isBookmarked(
-  seriesUrl: string,
-  canonicalKey?: string,
-  title?: string
-): Promise<boolean> {
-  if (!seriesUrl && !canonicalKey) return false;
-  const targetKey = getSeriesIdentityKey(canonicalKey, seriesUrl, title);
-  const targetUrl = normalizeUrl(seriesUrl);
-  const list = await getBookmarks();
-  return list.some((b) => {
-    const bKey = getSeriesIdentityKey(b.canonicalKey, b.seriesUrl, b.title);
-    return (targetKey && bKey === targetKey) || (targetUrl && normalizeUrl(b.seriesUrl) === targetUrl);
-  });
+export async function isBookmarked(item: BookmarkQuery): Promise<boolean> {
+  return findBookmarkIndex(await getBookmarks(), item) !== -1;
 }
 
+/** Returns whether the title is bookmarked afterwards. */
 export async function toggleBookmark(
   item: Omit<BookmarkItem, 'addedAt'>
 ): Promise<boolean> {
   const targetKey = getSeriesIdentityKey(item.canonicalKey, item.seriesUrl, item.title);
-  const targetUrl = normalizeUrl(item.seriesUrl);
   const list = await getBookmarks();
-  const idx = list.findIndex((b) => {
-    const bKey = getSeriesIdentityKey(b.canonicalKey, b.seriesUrl, b.title);
-    return (targetKey && bKey === targetKey) || (targetUrl && normalizeUrl(b.seriesUrl) === targetUrl);
-  });
+  const idx = findBookmarkIndex(list, item);
   if (idx !== -1) {
     list.splice(idx, 1);
     await writeJson(KEYS.bookmarks, list);
-    return false;
+    // It can have been bookmarked on two sites.
+    return findBookmarkIndex(list, item) !== -1;
   }
   const next: BookmarkItem[] = [
     { ...item, canonicalKey: targetKey || undefined, addedAt: Date.now() },
@@ -185,7 +178,7 @@ export async function markChapterRead(
     );
     await writeJson(
       KEYS.readChapterKeys,
-      [readKey, ...filteredKeys].slice(0, MAX_READ_CHAPTERS)
+      trimReadKeys([readKey, ...filteredKeys], MAX_READ_CHAPTERS)
     );
   }
 }
@@ -243,15 +236,17 @@ export async function getAllLinkedSeries(): Promise<Record<string, LinkedSeriesR
   return (await readJson<Record<string, LinkedSeriesRecord>>(KEYS.linkedSeries, {})) ?? {};
 }
 
-export async function getLinkedSeries(canonicalKey: string): Promise<LinkedSeriesRef[]> {
-  if (!canonicalKey) return [];
-  return (await getAllLinkedSeries())[canonicalKey]?.links ?? [];
+export async function getLinkedSeries(
+  canonicalKey: string
+): Promise<Pick<LinkedSeriesRecord, 'links' | 'removedUrls'>> {
+  return (await getAllLinkedSeries())[canonicalKey] ?? { links: [] };
 }
 
 export async function saveLinkedSeries(
   canonicalKey: string,
   displayTitle: string,
-  links: LinkedSeriesRef[]
+  links: LinkedSeriesRef[],
+  removedUrls?: string[]
 ): Promise<void> {
   if (!canonicalKey || links.length === 0) return;
   const all = await readJson<Record<string, LinkedSeriesRecord>>(KEYS.linkedSeries, {});
@@ -261,6 +256,7 @@ export async function saveLinkedSeries(
       canonicalKey,
       displayTitle,
       links,
+      removedUrls,
       updatedAt: Date.now(),
     },
   };
@@ -279,10 +275,14 @@ export async function addManualLinkToSeries(
   displayTitle: string,
   link: LinkedSeriesRef
 ): Promise<LinkedSeriesRef[]> {
-  const existing = await getLinkedSeries(canonicalKey);
-  const filtered = existing.filter((l) => l.sourceId !== link.sourceId);
-  const next = [...filtered, link];
-  await saveLinkedSeries(canonicalKey, displayTitle, next);
+  const { links, removedUrls } = await getLinkedSeries(canonicalKey);
+  const next = [...links.filter((l) => l.sourceId !== link.sourceId), link];
+  await saveLinkedSeries(
+    canonicalKey,
+    displayTitle,
+    next,
+    removedUrls?.filter((url) => url !== link.seriesUrl)
+  );
   return next;
 }
 
@@ -294,12 +294,18 @@ export async function removeLinkFromSeries(
   const record = all?.[canonicalKey];
   if (!record) return [];
   const nextLinks = record.links.filter((l) => l.sourceId !== sourceId);
+  const removed = record.links.filter((l) => l.sourceId === sourceId).map((l) => l.seriesUrl);
   all[canonicalKey] = {
     ...record,
     links: nextLinks,
+    removedUrls: [...new Set([...(record.removedUrls ?? []), ...removed])],
     updatedAt: Date.now(),
   };
   await writeJson(KEYS.linkedSeries, all);
+  await writeJson(
+    KEYS.bookmarks,
+    unlinkFromBookmarks(await getBookmarks(), canonicalKey, removed)
+  );
   return nextLinks;
 }
 

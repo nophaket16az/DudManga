@@ -21,7 +21,6 @@ export interface MangaCardItem {
   coverUrl: string;
   type: string;
   chapterLabel: string;
-  rating?: string;
   isChapterLink: boolean;
   canonicalKey?: string;
   linkedSources?: LinkedSeriesRef[];
@@ -30,6 +29,8 @@ export interface MangaCardItem {
   hasUnread?: boolean;
   /** Greys the card out: the newest chapter it shows has been read. */
   isRead?: boolean;
+  /** Shows the "บุ๊กมาร์กแล้ว" badge. Not set in the library, where every card is a bookmark. */
+  isBookmarked?: boolean;
   recentChapters?: RecentChapterRef[];
 }
 
@@ -53,7 +54,6 @@ export interface MangaDetail {
   title: string;
   altTitles: string;
   coverUrl: string;
-  rating: string;
   synopsis: string;
   status: string;
   type: string;
@@ -104,6 +104,8 @@ export interface LinkedSeriesRecord {
   canonicalKey: string;
   displayTitle: string;
   links: LinkedSeriesRef[];
+  /** Pages the reader unlinked, so that they are not linked again automatically. */
+  removedUrls?: string[];
   updatedAt: number;
 }
 

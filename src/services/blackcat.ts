@@ -105,18 +105,20 @@ export function parseBlackcatCardList(
     const coverUrl = imgTag ? safeEncodeUrl(extractImgSrc(imgTag)) : '';
 
     const headingMatch = block.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/i);
+    // The heading can start with a badge such as "UP", which is not part of the title.
+    const heading = headingMatch?.[1].replace(/<span\b[^>]*>[\s\S]*?<\/span>/gi, ' ') ?? '';
     const title =
-      (headingMatch ? stripHtmlTags(headingMatch[1]).replace(/\s+/g, ' ').trim() : '') ||
+      stripHtmlTags(heading).replace(/\s+/g, ' ').trim() ||
       extractAttr(imgTag, 'alt') ||
       stripHtmlTags(block.match(/<a\b[^>]*>([\s\S]*?)<\/a>/i)?.[1] ?? '')
         .replace(/\s+/g, ' ')
         .trim();
     if (!title) continue;
 
-    const countMatch = block.match(/(\d+(?:\.\d+)?)\s*ตอน/);
-    const epMatch = block.match(/ตอนที่\s*(\d+(?:\.\d+)?)/);
-    const chapterNum = countMatch?.[1] ?? epMatch?.[1] ?? '';
-    const chapterLabel = chapterNum ? `ตอนที่ ${cleanChapterNum(chapterNum)}` : '';
+    // Cards only say how many chapters there are. That is not the newest chapter's number when a
+    // title has a chapter 0 or half chapters, so it must not look like one.
+    const count = block.match(/(\d+)\s*ตอน(?!ที่)/)?.[1];
+    const chapterLabel = count ? `${count} ตอน` : '';
 
     let type = capitalizeType(forcedType);
     if (!type) {
@@ -238,11 +240,6 @@ export async function fetchBlackcatDetail(
   );
   const synopsis = descMatch ? decodeHtmlEntities(descMatch[1]).trim() : '';
 
-  const ratingMatch = html.match(
-    /rating-stars[\s\S]{0,600}(?:&quot;average&quot;|"average")\s*:\s*(\d+(?:\.\d+)?)/i
-  );
-  const rating = ratingMatch?.[1] ?? '';
-
   const genres: string[] = [];
   const seenGenres = new Set<string>();
   let type = '';
@@ -288,7 +285,6 @@ export async function fetchBlackcatDetail(
     title,
     altTitles: '',
     coverUrl,
-    rating,
     synopsis,
     status: '',
     type,
@@ -317,17 +313,14 @@ export async function fetchBlackcatChapter(
   const html = await fetchHtml(chapterUrl, signal);
   const body = extractBody(html);
 
-  const seriesLinkRegex = new RegExp(
-    `<a[^>]+href="${escapeRegExp(seriesUrl)}"[^>]*>([\\s\\S]*?)<\\/a>`,
-    'i'
-  );
-  const seriesTitleMatch = body.match(seriesLinkRegex);
+  const headingMatch = body.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   const pageTitleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const seriesTitle =
-    (seriesTitleMatch ? stripHtmlTags(seriesTitleMatch[1]).replace(/\s+/g, ' ').trim() : '') ||
+    (headingMatch ? stripHtmlTags(headingMatch[1]).replace(/\s+/g, ' ').trim() : '') ||
     (pageTitleMatch
       ? decodeHtmlEntities(pageTitleMatch[1])
-          .replace(/\s*[-–|].*$/, '')
+          .replace(/^\s*อ่าน\s+/, '')
+          .replace(/\s*Chapter\s+[\d.]+.*$/i, '')
           .trim()
       : slug);
 

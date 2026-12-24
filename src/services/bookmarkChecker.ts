@@ -19,7 +19,10 @@ export function refreshBookmarks(
     const linked = await getAllLinkedSeries();
     const updates = await checkBookmarksForUpdates(
       bookmarks,
-      (b) => fetchChapterLists(chapterPagesFor(b, linked[b.canonicalKey ?? '']?.links ?? [])),
+      (b) => {
+        const record = linked[b.canonicalKey ?? ''];
+        return fetchChapterLists(chapterPagesFor(b, record?.links ?? [], record?.removedUrls));
+      },
       options
     );
     return updates.size > 0 ? saveBookmarkUpdates(updates) : null;

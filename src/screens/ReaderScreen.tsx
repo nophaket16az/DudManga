@@ -38,7 +38,7 @@ import {
   isGiantStrip,
   type PageLayout,
 } from '../services/readerLayout';
-import { buildCanonicalSeriesKey } from '../services/seriesMatcher';
+import { buildCanonicalSeriesKey, findSyncedIndex } from '../services/seriesMatcher';
 import { detectSourceFromUrl, getSourceById } from '../services/sources';
 import { recordHistory } from '../services/storage';
 import type { ChapterData, ChapterMirror, SyncedChapter } from '../services/types';
@@ -243,24 +243,34 @@ export function ReaderScreen() {
     setCurrentUrl(route.params.chapterUrl);
   }, [route.params.chapterUrl]);
 
-  const currentSyncedIndex = useMemo(() => {
-    if (!syncedChapters || syncedChapters.length === 0) return -1;
-    const byUrl = syncedChapters.findIndex((sc) =>
-      sc.mirrors.some((m) => m.url === currentUrl)
-    );
-    if (byUrl !== -1) return byUrl;
-    if (route.params.chapterNum) {
-      return syncedChapters.findIndex((sc) => sc.key === route.params.chapterNum);
-    }
-    return -1;
-  }, [syncedChapters, currentUrl, route.params.chapterNum]);
+  // The number in the route belongs to the chapter that was opened first, not to later ones.
+  const currentChapterNum =
+    currentUrl === route.params.chapterUrl
+      ? route.params.chapterNum
+      : chapter?.chapterUrl === currentUrl
+        ? chapter.chapterNum
+        : undefined;
+  const currentSyncedIndex = useMemo(
+    () => findSyncedIndex(syncedChapters, currentUrl, currentChapterNum),
+    [syncedChapters, currentUrl, currentChapterNum]
+  );
 
   const activeMirrors: ChapterMirror[] = useMemo(() => {
     if (currentSyncedIndex !== -1 && syncedChapters) {
       return syncedChapters[currentSyncedIndex].mirrors;
     }
-    return route.params.chapterMirrors ?? [];
-  }, [currentSyncedIndex, syncedChapters, route.params.chapterMirrors]);
+    // These are pages of the chapter that was opened first.
+    const mirrors = route.params.chapterMirrors ?? [];
+    return currentUrl === route.params.chapterUrl || mirrors.some((m) => m.url === currentUrl)
+      ? mirrors
+      : [];
+  }, [
+    currentSyncedIndex,
+    syncedChapters,
+    currentUrl,
+    route.params.chapterUrl,
+    route.params.chapterMirrors,
+  ]);
 
   const prevSynced: SyncedChapter | null =
     currentSyncedIndex !== -1 && syncedChapters
@@ -294,7 +304,9 @@ export function ReaderScreen() {
         const seriesUrl = data.seriesUrl ?? route.params.seriesUrl ?? null;
         const canonicalKey =
           route.params.canonicalKey || buildCanonicalSeriesKey(seriesTitle) || undefined;
-        const chapterNum = data.chapterNum || route.params.chapterNum;
+        const chapterNum =
+          data.chapterNum ||
+          (targetUrl === route.params.chapterUrl ? route.params.chapterNum : undefined);
 
         // Saving parses the whole reading history, so keep it clear of the opening frames.
         setTimeout(() => {
@@ -464,6 +476,12 @@ export function ReaderScreen() {
   }, [activeMirrors, currentUrl]);
 
   const openSeriesDetail = useCallback(() => {
+    // Go back to the title's page when it is right behind, so pages do not pile up.
+    const { routes, index } = navigation.getState();
+    if (routes[index - 1]?.name === 'MangaDetail') {
+      navigation.goBack();
+      return;
+    }
     const seriesUrl = chapter?.seriesUrl ?? route.params.seriesUrl;
     navigation.navigate('MangaDetail', {
       seriesUrl: seriesUrl ?? undefined,

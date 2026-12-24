@@ -23,7 +23,7 @@ import {
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
-import { useReadMarks } from '../components/useReadMarks';
+import { useCardMarks } from '../components/useCardMarks';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -37,7 +37,7 @@ export function SearchScreen() {
   const [mangaOnly, setMangaOnly] = useState(false);
 
   const [items, setItems] = useState<MangaCardItem[]>([]);
-  const cards = useReadMarks(items);
+  const cards = useCardMarks(items);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,14 +60,15 @@ export function SearchScreen() {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setActiveQuery(query);
       setLoading(true);
       setError(null);
+      setItems([]);
       Keyboard.dismiss();
       void addRecentSearch(query).then(setRecentSearches);
 
       try {
         const results = await searchAllSources(query, srcFilter, onlyManga, controller.signal);
+        if (controller.signal.aborted) return;
         setItems(results);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -87,10 +88,11 @@ export function SearchScreen() {
     }
   }, [selectedSource, mangaOnly, activeQuery, executeSearch]);
 
-  const handleSubmit = () => {
-    if (input.trim()) {
-      void executeSearch(input, selectedSource, mangaOnly);
-    }
+  // A new query is searched by the effect above; the same one again has to be asked for.
+  const submitQuery = (rawQuery: string) => {
+    const query = rawQuery.trim();
+    if (query && query === activeQuery) void executeSearch(query, selectedSource, mangaOnly);
+    else if (query) setActiveQuery(query);
   };
 
   const handleClear = () => {
@@ -151,7 +153,7 @@ export function SearchScreen() {
             returnKeyType="search"
             autoCorrect={false}
             autoCapitalize="none"
-            onSubmitEditing={handleSubmit}
+            onSubmitEditing={() => submitQuery(input)}
           />
           {input.length > 0 ? (
             <Pressable onPress={handleClear} hitSlop={8}>
@@ -222,7 +224,7 @@ export function SearchScreen() {
                     key={term}
                     onPress={() => {
                       setInput(term);
-                      void executeSearch(term, selectedSource, mangaOnly);
+                      submitQuery(term);
                     }}
                     style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
                   >

@@ -100,6 +100,8 @@ export const buildCanonicalSeriesKey = memoizeByString((title: string): string =
   return normalizeForKey(base);
 });
 
+const withoutSpaces = memoizeByString((key: string): string => key.replace(/ /g, ''));
+
 const tokenize = memoizeByString((key: string): readonly string[] =>
   key ? key.split(' ').filter(Boolean) : []
 );
@@ -159,7 +161,8 @@ export function isSameSeries(
   const keyA = buildCanonicalSeriesKey(titleA);
   const keyB = buildCanonicalSeriesKey(titleB);
   if (!keyA || !keyB) return false;
-  if (keyA === keyB) return true;
+  // "Full-Time" and "FullTime", or "10,000" and "10000".
+  if (withoutSpaces(keyA) === withoutSpaces(keyB)) return true;
 
   if (isSameThaiSubtitle(titleA, titleB)) return true;
 
@@ -202,6 +205,35 @@ export function normalizeChapterNumber(rawNum?: string, title?: string): string 
   return '';
 }
 
+/**
+ * Where the chapter on screen is in the list, or -1. The number finds a chapter opened from a
+ * site that the list does not have; it must belong to the chapter at `url`.
+ */
+export function findSyncedIndex(
+  chapters: SyncedChapter[] | undefined,
+  url: string,
+  chapterNum?: string
+): number {
+  if (!chapters) return -1;
+  const byUrl = chapters.findIndex((c) => c.mirrors.some((m) => m.url === url));
+  if (byUrl !== -1 || !chapterNum) return byUrl;
+  return chapters.findIndex((c) => c.key === chapterNum);
+}
+
+/** One link per site, the first candidate winning, without the pages that the reader unlinked. */
+export function combineLinks(
+  primary: LinkedSeriesRef,
+  candidates: LinkedSeriesRef[],
+  removedUrls: readonly string[]
+): LinkedSeriesRef[] {
+  const links = [primary];
+  for (const candidate of candidates) {
+    if (removedUrls.includes(candidate.seriesUrl)) continue;
+    if (!links.some((l) => l.sourceId === candidate.sourceId)) links.push(candidate);
+  }
+  return links;
+}
+
 export function parseChapterNumericOrder(chapterNum: string): number {
   const n = Number.parseFloat(chapterNum);
   return Number.isFinite(n) ? n : -1;
@@ -238,7 +270,6 @@ function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaC
   const bestChapterLabel =
     incomingNum > existingNum ? incoming.chapterLabel : existing.chapterLabel || incoming.chapterLabel;
   const bestCover = existing.coverUrl || incoming.coverUrl;
-  const bestRating = existing.rating || incoming.rating;
   const bestType = existing.type || incoming.type;
 
   const preferIncomingTitle =
@@ -249,7 +280,6 @@ function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaC
     title: preferIncomingTitle ? incoming.title : existing.title,
     coverUrl: bestCover,
     chapterLabel: bestChapterLabel,
-    rating: bestRating,
     type: bestType,
     linkedSources: mergedLinks,
   };

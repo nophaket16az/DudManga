@@ -25,7 +25,7 @@ import { getSourceById, type SourceFilter } from '../services/sources';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
-import { useReadMarks } from '../components/useReadMarks';
+import { useCardMarks } from '../components/useCardMarks';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type LoadMode = 'initial' | 'refresh' | 'more';
@@ -61,7 +61,7 @@ export function CategoryScreen() {
   const [type, setType] = useState<ComicType | undefined>(params.type);
   const [source, setSource] = useState<SourceFilter>('all');
   const [items, setItems] = useState<MangaCardItem[]>([]);
-  const cards = useReadMarks(items);
+  const cards = useCardMarks(items);
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState<LoadMode | null>('initial');

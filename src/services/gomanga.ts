@@ -4,6 +4,7 @@ import {
   parseCardList,
   parseChapter,
   parseMangaDetail,
+  parseNewestChapters,
 } from './parser';
 import {
   buildCanonicalSeriesKey,
@@ -162,8 +163,35 @@ async function fetchCatalogPage(
     return fetchBullyCatalog(url, page, query.type, !query.category, signal);
   }
   if (sourceId === 'nanomanga') return fetchNanoCatalog(url, page, query.type, signal);
+  if (sourceId === 'singmanga' && page === 1 && !query.category) {
+    return fetchSingMangaFirstPage(url, signal);
+  }
   const html = await fetchHtml(url, signal);
   return parseCardList(html, 'catalog', page, sourceId);
+}
+
+/** Sing-Manga's list has no chapters, but its front page has them for the newest titles. */
+async function fetchSingMangaFirstPage(url: string, signal?: AbortSignal): Promise<PaginatedCards> {
+  const [html, frontPage] = await Promise.all([
+    fetchHtml(url, signal),
+    fetchHtml(`${getSourceById('singmanga').baseUrl}/`, signal).catch(() => ''),
+  ]);
+  const newest = parseNewestChapters(frontPage);
+  const list = parseCardList(html, 'catalog', 1, 'singmanga');
+  return {
+    ...list,
+    items: list.items.map((item) => {
+      const chapterLabel = item.chapterLabel || newest.get(item.url) || '';
+      return {
+        ...item,
+        chapterLabel,
+        linkedSources: item.linkedSources?.map((l) => ({
+          ...l,
+          latestChapter: chapterLabel || undefined,
+        })),
+      };
+    }),
+  };
 }
 
 export async function fetchCategoryCatalog(
@@ -310,6 +338,14 @@ export async function searchManga(
   return parseCardList(html, 'search', safePage, 'gomanga');
 }
 
+/**
+ * SlowManga keeps sending an old copy of a title's page that lacks the newest chapters, unless the
+ * address is new. The address changes every ten minutes, so the site can still reuse its answer.
+ */
+function withoutOldCopy(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}t=${Math.floor(Date.now() / 600_000)}`;
+}
+
 export async function fetchMangaDetail(
   seriesUrl: string,
   signal?: AbortSignal
@@ -327,7 +363,10 @@ export async function fetchMangaDetail(
   if (source.id === 'nanomanga') {
     return fetchNanoDetail(seriesUrl, signal);
   }
-  const html = await fetchHtml(seriesUrl, signal);
+  const html = await fetchHtml(
+    source.id === 'slowmanga' ? withoutOldCopy(seriesUrl) : seriesUrl,
+    signal
+  );
   return parseMangaDetail(html, seriesUrl, source.id);
 }
 
