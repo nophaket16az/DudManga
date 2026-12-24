@@ -22,13 +22,35 @@ test('catalogue URLs combine genre, type and page', () => {
     buildCatalogUrl('manga168', { category: byId('school'), type: 'manhwa', page: 2 }),
     'https://manga168x.com/api/manga/catalog?view=titles&sort=latest&page=2&type=manhwa&genre=school-life'
   );
+  assert.equal(
+    buildCatalogUrl('blackcat', { category: byId('fantasy'), type: 'manhwa', page: 1 }),
+    null
+  );
+  assert.equal(
+    buildCatalogUrl('blackcat', { category: byId('fantasy'), page: 2 }),
+    'https://mangablackcat.com/genre/fantasy?page=2'
+  );
+  assert.equal(
+    buildCatalogUrl('bullymanga', { category: byId('fantasy'), page: 2 }),
+    'https://bully-manga.com/genres/Fantasy/2'
+  );
+  assert.equal(
+    buildCatalogUrl('nanomanga', { category: byId('fantasy'), type: 'manhwa', page: 2 }),
+    'https://nano-manga.com/page/2/?s=&post_type=wp-manga&genre%5B%5D=fantasy&genre%5B%5D=manhwa&op=1&m_orderby=latest'
+  );
 });
 
 test('a source without the genre has no URL, instead of showing its whole catalogue', () => {
   assert.equal(buildCatalogUrl('darkmanga', { category: byId('system'), page: 1 }), null);
   // Manga168 answers an unknown genre with its whole catalogue.
   assert.equal(buildCatalogUrl('manga168', { category: byId('system'), page: 1 }), null);
-  assert.deepEqual(sourcesForCategory(byId('system')), ['gomanga', 'upmanga', 'slowmanga']);
+  assert.deepEqual(sourcesForCategory(byId('system')), [
+    'gomanga',
+    'upmanga',
+    'slowmanga',
+    'bullymanga',
+    'nanomanga',
+  ]);
   assert.equal(sourcesForCategory(undefined).length, SOURCES.length);
 });
 
@@ -63,4 +85,15 @@ test('live: categories and types work on Sodsai and Manga168', async () => {
   assert.ok(m168.items.every((i) => i.sourceId === 'manga168' && i.type === 'Manhua'));
   assert.ok(!m168Next.items.some((i) => m168.items.some((j) => j.url === i.url)));
   assert.deepEqual(none.items, []);
+});
+
+test('live: categories and types work on BlackCat, BullyManga, and NanoManga', async () => {
+  const [cat, bully, nano] = await Promise.all([
+    fetchCategoryCatalog({ category: byId('fantasy'), source: 'blackcat', page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manga', source: 'bullymanga', page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', source: 'nanomanga', page: 1 }),
+  ]);
+  assert.ok(cat.items.length > 0 && cat.items.every((i) => i.sourceId === 'blackcat'));
+  assert.ok(bully.items.length > 0 && bully.items.every((i) => i.sourceId === 'bullymanga' && i.type === 'Manga'));
+  assert.ok(nano.items.length > 0 && nano.items.every((i) => i.sourceId === 'nanomanga' && i.type === 'Manhwa'));
 });

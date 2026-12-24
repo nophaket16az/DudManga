@@ -16,11 +16,29 @@ import { buildCatalogUrl, sourcesForCategory, type CatalogQuery } from './catego
 import { createChapterCache } from './chapterCache';
 import { mergePagesAsTheyArrive } from './progressivePages';
 import {
+  fetchBlackcatCatalog,
+  fetchBlackcatChapter,
+  fetchBlackcatDetail,
+  searchBlackcat,
+} from './blackcat';
+import {
+  fetchBullyCatalog,
+  fetchBullyChapter,
+  fetchBullyDetail,
+  searchBully,
+} from './bullymanga';
+import {
   fetchManga168Catalog,
   fetchManga168Chapter,
   fetchManga168Detail,
   searchManga168,
 } from './manga168';
+import {
+  fetchNanoCatalog,
+  fetchNanoChapter,
+  fetchNanoDetail,
+  searchNano,
+} from './nanomanga';
 import {
   detectSourceFromUrl,
   getSourceById,
@@ -139,6 +157,11 @@ async function fetchCatalogPage(
   const url = buildCatalogUrl(sourceId, { ...query, page });
   if (!url) return { items: [], page, hasNextPage: false, maxPage: page };
   if (sourceId === 'manga168') return fetchManga168Catalog(url, page, query.type, signal);
+  if (sourceId === 'blackcat') return fetchBlackcatCatalog(url, page, query.type, signal);
+  if (sourceId === 'bullymanga') {
+    return fetchBullyCatalog(url, page, query.type, !query.category, signal);
+  }
+  if (sourceId === 'nanomanga') return fetchNanoCatalog(url, page, query.type, signal);
   const html = await fetchHtml(url, signal);
   return parseCardList(html, 'catalog', page, sourceId);
 }
@@ -182,6 +205,15 @@ export async function searchSource(
 
   if (sourceId === 'manga168') {
     return searchManga168(trimmed, mangaOnly, signal);
+  }
+  if (sourceId === 'blackcat') {
+    return searchBlackcat(trimmed, mangaOnly, signal);
+  }
+  if (sourceId === 'bullymanga') {
+    return searchBully(trimmed, mangaOnly, signal);
+  }
+  if (sourceId === 'nanomanga') {
+    return searchNano(trimmed, mangaOnly, signal);
   }
 
   const src = getSourceById(sourceId);
@@ -286,6 +318,15 @@ export async function fetchMangaDetail(
   if (source.id === 'manga168') {
     return fetchManga168Detail(seriesUrl, signal);
   }
+  if (source.id === 'blackcat') {
+    return fetchBlackcatDetail(seriesUrl, signal);
+  }
+  if (source.id === 'bullymanga') {
+    return fetchBullyDetail(seriesUrl, signal);
+  }
+  if (source.id === 'nanomanga') {
+    return fetchNanoDetail(seriesUrl, signal);
+  }
   const html = await fetchHtml(seriesUrl, signal);
   return parseMangaDetail(html, seriesUrl, source.id);
 }
@@ -306,6 +347,27 @@ export async function fetchChapter(
   const source = detectSourceFromUrl(chapterUrl);
   if (source.id === 'manga168') {
     const chapter = await fetchManga168Chapter(chapterUrl, signal);
+    if (chapter.seriesUrl) {
+      chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
+    }
+    return chapter;
+  }
+  if (source.id === 'blackcat') {
+    const chapter = await fetchBlackcatChapter(chapterUrl, signal);
+    if (chapter.seriesUrl) {
+      chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
+    }
+    return chapter;
+  }
+  if (source.id === 'bullymanga') {
+    const chapter = await fetchBullyChapter(chapterUrl, signal);
+    if (chapter.seriesUrl) {
+      chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
+    }
+    return chapter;
+  }
+  if (source.id === 'nanomanga') {
+    const chapter = await fetchNanoChapter(chapterUrl, signal);
     if (chapter.seriesUrl) {
       chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
     }

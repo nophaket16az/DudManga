@@ -2,7 +2,7 @@ This is **DudManga**, an Expo SDK 58 / React Native 0.88 / TypeScript mobile man
 
 ## Actual Architecture (Do NOT switch to Expo Router)
 - **Navigation**: React Navigation (`@react-navigation/native-stack` + `@react-navigation/bottom-tabs`), wired in `App.tsx` with route types in `src/navigation/types.ts`.
-- **Sources (`src/services/sources.ts`)**: 6 Themesia MangaReader sites (`gomanga`, `darkmanga`, `upmanga`, `singmanga`, `slowmanga`, `sodsai`) + 1 JSON API site (`manga168` via `src/services/manga168.ts`).
+- **Sources (`src/services/sources.ts`)**: 6 Themesia MangaReader sites (`gomanga`, `darkmanga`, `upmanga`, `singmanga`, `slowmanga`, `sodsai`) + `manga168` (`src/services/manga168.ts` JSON API) + `blackcat` (`src/services/blackcat.ts` Laravel HTML) + `bullymanga` (`src/services/bullymanga.ts` Next.js RSC) + `nanomanga` (`src/services/nanomanga.ts` WordPress Madara).
 - **Scraping & Parsing (`src/services/parser.ts`, `src/services/gomanga.ts`)**: Pure TypeScript HTML/JSON parsing (no `cheerio`/`jsdom`). Uses `POST /wp-admin/admin-ajax.php` (`action=ts_ac_do_search`) for search because `dark-manga.com` and `up-manga.com` return 403 on `GET /?s=`.
 - **Cross-source Sync (`src/services/seriesMatcher.ts`, `src/services/storage.ts`)**: Canonical title matching (possessive `'s` stripping, Thai subtitle matching, safe English prefix matching excluding spin-offs), chapter mirror merging, and `AsyncStorage` persistence.
 - **In-app Self-Updater (`src/services/updater.ts`, `src/services/updaterParser.ts`, `src/components/UpdateModal.tsx`)**: Defaults to `https://api.github.com/repos/nophaket16az/DudManga/releases/latest`, also supports local Wi-Fi `version.json` via `npm run serve:update`.

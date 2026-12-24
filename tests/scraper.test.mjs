@@ -218,7 +218,85 @@ test('live: manga168 catalog, search, detail, chapter, and image referer', async
   assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
 });
 
-test('live: 7-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
+test('live: blackcat catalog, search, detail (>20 chapters), chapter, and image', async () => {
+  const catalog = await gomanga.fetchSourceCatalog('blackcat', 1, true);
+  assert.ok(catalog.items.length >= 15, `expected >=15 blackcat items, got ${catalog.items.length}`);
+  assert.equal(catalog.hasNextPage, true);
+
+  const search = await gomanga.searchSource('blackcat', 'Kagurabachi', true);
+  assert.ok(
+    search.some((i) => i.url.includes('/manga/kagurabachi')),
+    'expected blackcat Kagurabachi search result'
+  );
+
+  const detail = await gomanga.fetchMangaDetail('https://mangablackcat.com/manga/kagurabachi');
+  assert.ok(detail.chapters.length >= 50, `expected >=50 blackcat chapters, got ${detail.chapters.length}`);
+
+  const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
+  assert.ok(chapter.images.length >= 1, 'expected blackcat chapter images >= 1');
+  assert.ok(chapter.seriesUrl, 'expected blackcat seriesUrl');
+  assert.ok(chapter.prevUrl, 'expected blackcat latest chapter to have prevUrl');
+
+  const imgRes = await fetch(chapter.images[0], {
+    headers: { Referer: 'https://mangablackcat.com/', 'User-Agent': gomanga.USER_AGENT },
+  });
+  assert.equal(imgRes.status, 200, `expected blackcat image HTTP 200, got ${imgRes.status}`);
+  assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
+});
+
+test('live: bullymanga catalog, search, detail, chapter, and image', async () => {
+  const catalog = await gomanga.fetchSourceCatalog('bullymanga', 1, true);
+  assert.ok(catalog.items.length >= 15, `expected >=15 bullymanga items, got ${catalog.items.length}`);
+  assert.equal(catalog.hasNextPage, true);
+
+  const search = await gomanga.searchSource('bullymanga', 'Chainsaw', true);
+  assert.ok(
+    search.some((i) => i.url.includes('/chainsaw-man')),
+    'expected bullymanga Chainsaw Man search result'
+  );
+
+  const detail = await gomanga.fetchMangaDetail('https://bully-manga.com/chainsaw-man');
+  assert.ok(detail.title.toLowerCase().includes('chainsaw'), `unexpected title: ${detail.title}`);
+  assert.ok(detail.chapters.length >= 50, `expected >=50 bullymanga chapters, got ${detail.chapters.length}`);
+
+  const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
+  assert.ok(chapter.images.length >= 1, 'expected bullymanga chapter images >= 1');
+  assert.ok(chapter.seriesUrl, 'expected bullymanga seriesUrl');
+  assert.ok(chapter.prevUrl, 'expected bullymanga latest chapter to have prevUrl');
+
+  const imgRes = await fetch(chapter.images[0], {
+    headers: { Referer: 'https://bully-manga.com/', 'User-Agent': gomanga.USER_AGENT },
+  });
+  assert.equal(imgRes.status, 200, `expected bullymanga image HTTP 200, got ${imgRes.status}`);
+  assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
+});
+
+test('live: nanomanga catalog, search, detail, chapter, and image', async () => {
+  const catalog = await gomanga.fetchSourceCatalog('nanomanga', 1, true);
+  assert.ok(catalog.items.length >= 10, `expected >=10 nanomanga items, got ${catalog.items.length}`);
+  assert.equal(catalog.hasNextPage, true);
+
+  const search = await gomanga.searchSource('nanomanga', 'Blue Lock', true);
+  assert.ok(
+    search.some((i) => i.url.includes('/manga/blue-lock')),
+    'expected nanomanga Blue Lock search result'
+  );
+
+  const detail = await gomanga.fetchMangaDetail('https://nano-manga.com/manga/blue-lock/');
+  assert.ok(detail.chapters.length >= 50, `expected >=50 nanomanga chapters, got ${detail.chapters.length}`);
+
+  const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
+  assert.ok(chapter.images.length >= 1, 'expected nanomanga chapter images >= 1');
+  assert.ok(chapter.seriesUrl, 'expected nanomanga seriesUrl');
+
+  const imgRes = await fetch(chapter.images[0], {
+    headers: { Referer: 'https://nano-manga.com/', 'User-Agent': gomanga.USER_AGENT },
+  });
+  assert.equal(imgRes.status, 200, `expected nanomanga image HTTP 200, got ${imgRes.status}`);
+  assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
+});
+
+test('live: 10-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
   const catalog = await gomanga.fetchAggregatedCatalog(sources.SOURCES.map((s) => s.id), 1, true);
   assert.ok(catalog.items.length >= 20, `expected >=20 aggregated items, got ${catalog.items.length}`);
 

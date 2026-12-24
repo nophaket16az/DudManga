@@ -5,7 +5,10 @@ export type SourceId =
   | 'singmanga'
   | 'slowmanga'
   | 'sodsai'
-  | 'manga168';
+  | 'manga168'
+  | 'blackcat'
+  | 'bullymanga'
+  | 'nanomanga';
 
 export type SourceFilter = 'all' | SourceId;
 
@@ -75,6 +78,30 @@ export const SOURCES: SourceConfig[] = [
     badgeColor: '#EF4444',
     supportsHtmlSearch: false,
   },
+  {
+    id: 'blackcat',
+    name: 'BlackCat',
+    shortName: 'Cat',
+    baseUrl: 'https://mangablackcat.com',
+    badgeColor: '#6366F1',
+    supportsHtmlSearch: true,
+  },
+  {
+    id: 'bullymanga',
+    name: 'BullyManga',
+    shortName: 'Bully',
+    baseUrl: 'https://bully-manga.com',
+    badgeColor: '#F97316',
+    supportsHtmlSearch: true,
+  },
+  {
+    id: 'nanomanga',
+    name: 'NanoManga',
+    shortName: 'Nano',
+    baseUrl: 'https://nano-manga.com',
+    badgeColor: '#84CC16',
+    supportsHtmlSearch: true,
+  },
 ];
 
 /** Combining fewer sites than this would be the same as opening a single site. */
@@ -95,6 +122,9 @@ export const SOURCE_MAP: Record<SourceId, SourceConfig> = {
   slowmanga: SOURCES[4],
   sodsai: SOURCES[5],
   manga168: SOURCES[6],
+  blackcat: SOURCES[7],
+  bullymanga: SOURCES[8],
+  nanomanga: SOURCES[9],
 };
 
 export function getSourceById(id: SourceId): SourceConfig {
@@ -113,5 +143,8 @@ export function detectSourceFromUrl(url: string): SourceConfig {
   if (lower.includes('manga168x.com') || lower.includes('webtoon168.com')) {
     return SOURCE_MAP.manga168;
   }
+  if (lower.includes('mangablackcat.com')) return SOURCE_MAP.blackcat;
+  if (lower.includes('bully-manga.com')) return SOURCE_MAP.bullymanga;
+  if (lower.includes('nano-manga.com')) return SOURCE_MAP.nanomanga;
   return SOURCE_MAP.gomanga;
 }

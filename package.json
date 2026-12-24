@@ -30,7 +30,7 @@
     "typecheck": "tsc --noEmit",
     "build:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1",
     "serve:update": "node scripts/serve-update.mjs",
-    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/manga168.ts src/services/gomanga.ts src/services/updaterParser.ts src/services/readerLayout.ts src/services/chapterCache.ts src/services/categories.ts src/services/progressivePages.ts src/services/bookmarkUpdates.ts && node --test tests/scraper.test.mjs tests/reader.test.mjs tests/categories.test.mjs tests/progressive.test.mjs tests/bookmarks.test.mjs"
+    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/manga168.ts src/services/blackcat.ts src/services/bullymanga.ts src/services/nanomanga.ts src/services/gomanga.ts src/services/updaterParser.ts src/services/readerLayout.ts src/services/chapterCache.ts src/services/categories.ts src/services/progressivePages.ts src/services/bookmarkUpdates.ts && node --test tests/scraper.test.mjs tests/reader.test.mjs tests/categories.test.mjs tests/progressive.test.mjs tests/bookmarks.test.mjs"
   },
   "private": true
 }
