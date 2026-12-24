@@ -9,6 +9,8 @@ export const COLORS = {
   text: '#F8FAFC',
   textSecondary: '#94A3B8',
   textMuted: '#64748B',
+  /** Laid over the cover of a title that has been read, in the library and the widget. */
+  readVeil: 'rgba(72, 76, 84, 0.72)',
   danger: '#EF4444',
   warning: '#F59E0B',
   badgeManhwa: '#2563EB',

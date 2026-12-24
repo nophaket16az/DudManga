@@ -30,8 +30,6 @@ interface BookmarkWidgetProps {
 }
 
 const COVER_RADIUS = 12;
-// The library cannot remove a picture's colours, so a read title gets a grey veil instead.
-const READ_VEIL = 'rgba(72, 76, 84, 0.72)';
 
 function Cover({ entry, layout }: { entry: BookmarkWidgetProps['entries'][number]; layout: WidgetLayout }) {
   const { coverWidth: width, coverHeight: height } = layout;
@@ -70,7 +68,7 @@ function Cover({ entry, layout }: { entry: BookmarkWidgetProps['entries'][number
       </FlexWidget>
       {entry.isRead ? (
         <FlexWidget
-          style={{ width, height, borderRadius: COVER_RADIUS, backgroundColor: READ_VEIL }}
+          style={{ width, height, borderRadius: COVER_RADIUS, backgroundColor: COLORS.readVeil }}
         />
       ) : null}
       {entry.isNew ? (

@@ -10,6 +10,7 @@ const {
   formatDay,
   hasUnreadChapter,
   highestReadBySeries,
+  isCaughtUp,
   parseChapterDate,
   sortBookmarks,
 } = require('../.tmp-test/bookmarkUpdates.js');
@@ -146,6 +147,16 @@ test('hasUnreadChapter compares the newest chapter with the furthest one read', 
   assert.equal(hasUnreadChapter(item('b: side story', 'ตอนที่ 3.5'), read), false);
   assert.equal(hasUnreadChapter(item('never opened', 'ตอนที่ 1'), read), true);
   assert.equal(hasUnreadChapter(item('a', undefined), read), false);
+});
+
+test('isCaughtUp needs a known newest chapter that was read', () => {
+  const read = highestReadBySeries(new Set(['a::10']));
+  const item = (canonicalKey, latestChapter) => bookmark('x', { canonicalKey, latestChapter });
+  assert.equal(isCaughtUp(item('a', 'ตอนที่ 10'), read), true);
+  assert.equal(isCaughtUp(item('a', 'ตอนที่ 11'), read), false);
+  assert.equal(isCaughtUp(item('never opened', 'ตอนที่ 1'), read), false);
+  assert.equal(isCaughtUp(item('a', undefined), read), false);
+  assert.equal(isCaughtUp(item('never opened', 'จบแล้ว'), read), false);
 });
 
 test('chapterPagesFor lists every linked site once', () => {

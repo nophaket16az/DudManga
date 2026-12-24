@@ -19,6 +19,7 @@ import {
   formatDay,
   hasUnreadChapter,
   highestReadBySeries,
+  isCaughtUp,
   sortBookmarks,
   type BookmarkSort,
 } from '../services/bookmarkUpdates';
@@ -65,6 +66,7 @@ function bookmarkToCard(
     chapterLabel: [item.latestChapter, day].filter(Boolean).join(' • ') || 'บุ๊กมาร์กแล้ว',
     isChapterLink: false,
     hasUnread: hasUnreadChapter(item, highestRead),
+    isRead: isCaughtUp(item, highestRead),
     canonicalKey: item.canonicalKey,
     linkedSources: item.linkedSources,
   };

@@ -1,8 +1,8 @@
 import {
-  chapterNumber,
   formatDay,
   hasUnreadChapter,
   highestReadBySeries,
+  isCaughtUp,
   sortBookmarks,
 } from './bookmarkUpdates';
 import type { BookmarkItem } from './types';
@@ -36,7 +36,6 @@ export interface WidgetEntry {
   chapter: string;
   day: string;
   isNew: boolean;
-  /** Not the opposite of isNew: neither is set while the newest chapter is unknown. */
   isRead: boolean;
   link: string;
 }
@@ -79,18 +78,15 @@ export function widgetEntries(
   const highestRead = highestReadBySeries(readKeys);
   return sortBookmarks(bookmarks, 'updated')
     .slice(0, count)
-    .map((b) => {
-      const isNew = hasUnreadChapter(b, highestRead);
-      return {
-        title: b.title,
-        coverUrl: b.coverUrl,
-        chapter: b.latestChapter ?? '',
-        day: b.latestChapterAt !== undefined ? formatDay(b.latestChapterAt, now) : '',
-        isNew,
-        isRead: !isNew && chapterNumber(b.latestChapter) >= 0,
-        link: bookmarkLink(b.seriesUrl),
-      };
-    });
+    .map((b) => ({
+      title: b.title,
+      coverUrl: b.coverUrl,
+      chapter: b.latestChapter ?? '',
+      day: b.latestChapterAt !== undefined ? formatDay(b.latestChapterAt, now) : '',
+      isNew: hasUnreadChapter(b, highestRead),
+      isRead: isCaughtUp(b, highestRead),
+      link: bookmarkLink(b.seriesUrl),
+    }));
 }
 
 export function lastCheckedAt(bookmarks: BookmarkItem[]): number | undefined {

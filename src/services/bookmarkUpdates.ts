@@ -55,7 +55,7 @@ export function parseChapterDate(text: string, now = Date.now()): number | undef
   return new Date(Number(thai[3]), month, Number(thai[2])).getTime();
 }
 
-export const chapterNumber = (label?: string) => Number(normalizeChapterNumber(label) || -1);
+const chapterNumber = (label?: string) => Number(normalizeChapterNumber(label) || -1);
 
 /**
  * The highest chapter number, dated by the first site that had it. Some sites list the oldest
@@ -108,6 +108,14 @@ export function hasUnreadChapter(
 ): boolean {
   const read = highestRead.get((bookmark.canonicalKey ?? '').trim().toLowerCase()) ?? -1;
   return chapterNumber(bookmark.latestChapter) > read;
+}
+
+/** Not the opposite of hasUnreadChapter: neither is true while the newest chapter is unknown. */
+export function isCaughtUp(
+  bookmark: BookmarkItem,
+  highestRead: ReadonlyMap<string, number>
+): boolean {
+  return chapterNumber(bookmark.latestChapter) >= 0 && !hasUnreadChapter(bookmark, highestRead);
 }
 
 /** The same title can be weeks ahead on another site, so every linked site counts. */

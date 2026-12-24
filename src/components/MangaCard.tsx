@@ -60,6 +60,9 @@ function MangaCardBase({
           </Text>
         ) : null}
 
+        {/* Covers the type badge too, but not the sites below, which stay readable. */}
+        {item.isRead ? <View style={styles.readVeil} /> : null}
+
         {item.hasUnread ? (
           <Text style={styles.newBadge}>ใหม่</Text>
         ) : item.extraChaptersCount && item.extraChaptersCount > 0 ? (
@@ -85,12 +88,12 @@ function MangaCardBase({
       </View>
 
       <View style={styles.meta}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={[styles.title, item.isRead && styles.titleRead]} numberOfLines={2}>
           {item.title}
         </Text>
 
         {item.chapterLabel ? (
-          <Text style={styles.chapter} numberOfLines={1}>
+          <Text style={[styles.chapter, item.isRead && styles.chapterRead]} numberOfLines={1}>
             {item.chapterLabel}
           </Text>
         ) : null}
@@ -139,6 +142,10 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.2,
+  },
+  readVeil: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: COLORS.readVeil,
   },
   newBadge: {
     position: 'absolute',
@@ -212,6 +219,9 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     minHeight: 34,
   },
+  titleRead: {
+    color: COLORS.textSecondary,
+  },
   chapter: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
@@ -223,5 +233,9 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontSize: 10.5,
     fontWeight: '700',
+  },
+  chapterRead: {
+    backgroundColor: COLORS.surfaceElevated,
+    color: COLORS.textSecondary,
   },
 });
