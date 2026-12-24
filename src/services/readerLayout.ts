@@ -12,6 +12,14 @@ export interface PageLayout {
 const DEFAULT_HEIGHT_RATIO = 1 / 0.65;
 const PREFETCH_BUDGET_BYTES = 48 * 1024 * 1024;
 const MAX_PREFETCH_PAGES = 6;
+const GIANT_STRIP_BYTES = 16 * 1024 * 1024;
+
+const decodedBytes = (size: PageSize) => size.width * size.height * 4;
+
+/** Some sites join ten or more screens into one picture that takes 25-60 MB once decoded. */
+export function isGiantStrip(size: PageSize | undefined): boolean {
+  return size !== undefined && decodedBytes(size) > GIANT_STRIP_BYTES;
+}
 
 /** Reads pixel dimensions from the first bytes of a JPEG, PNG or WebP file. */
 export function parseImageSize(b: Uint8Array): PageSize | null {
@@ -88,7 +96,10 @@ export function findPageAtOffset(pages: ReadonlyArray<PageLayout>, offset: numbe
   return Math.max(0, low);
 }
 
-/** Limits look-ahead by decoded bitmap size: one giant strip can take 50 MB of memory. */
+/**
+ * Limits look-ahead by decoded bitmap size. Prefetching decodes a copy that the page itself cannot
+ * reuse, which is too expensive for giant strips; the list mounts those early instead.
+ */
 export function countPagesToPrefetch(
   sizes: ReadonlyArray<PageSize | undefined>,
   currentIndex: number
@@ -97,7 +108,8 @@ export function countPagesToPrefetch(
   let count = 0;
   for (let i = currentIndex + 1; i < sizes.length && count < MAX_PREFETCH_PAGES; i++) {
     const s = sizes[i];
-    bytes += s ? s.width * s.height * 4 : PREFETCH_BUDGET_BYTES / 3;
+    if (isGiantStrip(s)) break;
+    bytes += s ? decodedBytes(s) : PREFETCH_BUDGET_BYTES / 3;
     if (count > 0 && bytes > PREFETCH_BUDGET_BYTES) break;
     count++;
   }

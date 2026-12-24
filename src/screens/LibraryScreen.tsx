@@ -1,21 +1,40 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
+import {
+  chapterPagesFor,
+  checkBookmarksForUpdates,
+  formatDay,
+  sortBookmarks,
+  type BookmarkSort,
+} from '../services/bookmarkUpdates';
+import { fetchChapterLists } from '../services/gomanga';
 import { detectSourceFromUrl, getSourceById } from '../services/sources';
 import {
   clearHistory,
+  getAllLinkedSeries,
   getBookmarks,
   getHistory,
+  saveBookmarkUpdates,
   toggleBookmark,
 } from '../services/storage';
-import type { BookmarkItem, HistoryItem } from '../services/types';
+import type { BookmarkItem, HistoryItem, MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { MangaCard } from '../components/MangaCard';
+import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
 import { EmptyView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -32,17 +51,61 @@ function formatRelativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString('th-TH');
 }
 
+function bookmarkToCard(item: BookmarkItem): MangaCardItem {
+  const day = item.latestChapterAt !== undefined ? formatDay(item.latestChapterAt) : '';
+  return {
+    id: item.canonicalKey || item.seriesUrl,
+    sourceId: item.sourceId ?? detectSourceFromUrl(item.seriesUrl).id,
+    title: item.title,
+    url: item.seriesUrl,
+    coverUrl: item.coverUrl,
+    type: item.type,
+    chapterLabel: [item.latestChapter, day].filter(Boolean).join(' • ') || 'บุ๊กมาร์กแล้ว',
+    isChapterLink: false,
+    canonicalKey: item.canonicalKey,
+    linkedSources: item.linkedSources,
+  };
+}
+
 export function LibraryScreen() {
   const navigation = useNavigation<NavProp>();
   const [tab, setTab] = useState<'bookmarks' | 'history'>('bookmarks');
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [sort, setSort] = useState<BookmarkSort>('updated');
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
+
+  const checkForNewChapters = useCallback(async (list: BookmarkItem[], force: boolean) => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    setChecking(true);
+    try {
+      const linked = await getAllLinkedSeries();
+      const updates = await checkBookmarksForUpdates(
+        list,
+        (b) => fetchChapterLists(chapterPagesFor(b, linked[b.canonicalKey ?? '']?.links ?? [])),
+        { force }
+      );
+      // Reordered once at the end, so cards do not jump around while the sites answer.
+      if (updates.size > 0) setBookmarks(await saveBookmarkUpdates(updates));
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     const [bm, hist] = await Promise.all([getBookmarks(), getHistory()]);
     setBookmarks(bm);
     setHistory(hist);
-  }, []);
+    void checkForNewChapters(bm, false);
+  }, [checkForNewChapters]);
+
+  const cards = useMemo(
+    () => sortBookmarks(bookmarks, sort).map(bookmarkToCard),
+    [bookmarks, sort]
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -154,45 +217,58 @@ export function LibraryScreen() {
         </Pressable>
       </View>
 
+      {tab === 'bookmarks' && bookmarks.length > 0 ? (
+        <View style={styles.sortRow}>
+          {checking ? (
+            <View style={styles.checking}>
+              <ActivityIndicator size="small" color={COLORS.accent} />
+              <Text style={styles.checkingText}>กำลังเช็กตอนใหม่...</Text>
+            </View>
+          ) : (
+            <View />
+          )}
+          <Pressable
+            onPress={() => setSort((prev) => (prev === 'updated' ? 'added' : 'updated'))}
+            style={({ pressed }) => [styles.sortBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="swap-vertical" size={14} color={COLORS.accent} />
+            <Text style={styles.sortText}>
+              {sort === 'updated' ? 'เรียง: อัปเดตล่าสุด' : 'เรียง: เพิ่มล่าสุด'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {tab === 'bookmarks' ? (
         <FlatList
           key="bookmarks-grid"
-          data={bookmarks}
-          keyExtractor={(item) => item.canonicalKey || item.seriesUrl}
+          data={cards}
+          keyExtractor={(item) => item.id}
+          refreshControl={
+            <RefreshControl
+              refreshing={false}
+              onRefresh={() => void checkForNewChapters(bookmarks, true)}
+              tintColor={COLORS.accent}
+              colors={[COLORS.accent]}
+              progressBackgroundColor={COLORS.surface}
+            />
+          }
           numColumns={2}
           columnWrapperStyle={styles.row}
           contentContainerStyle={[
             styles.gridContent,
             bookmarks.length === 0 && styles.emptyContent,
           ]}
-          initialNumToRender={8}
-          maxToRenderPerBatch={6}
-          windowSize={5}
-          updateCellsBatchingPeriod={50}
-          removeClippedSubviews
-          renderItem={({ item }) => {
-            const sourceId = item.sourceId ?? detectSourceFromUrl(item.seriesUrl).id;
-            return (
-              <View style={styles.gridItem}>
-                <MangaCard
-                  item={{
-                    id: item.canonicalKey || item.seriesUrl,
-                    sourceId,
-                    title: item.title,
-                    url: item.seriesUrl,
-                    coverUrl: item.coverUrl,
-                    type: item.type,
-                    chapterLabel: 'บุ๊กมาร์กแล้ว',
-                    isChapterLink: false,
-                    canonicalKey: item.canonicalKey,
-                    linkedSources: item.linkedSources,
-                  }}
-                  onPressItem={handlePressBookmark}
-                  onLongPressItem={handleLongPressBookmark}
-                />
-              </View>
-            );
-          }}
+          {...CARD_GRID_PROPS}
+          renderItem={({ item }) => (
+            <View style={styles.gridItem}>
+              <MangaCard
+                item={item}
+                onPressItem={handlePressBookmark}
+                onLongPressItem={handleLongPressBookmark}
+              />
+            </View>
+          )}
           ListEmptyComponent={
             <EmptyView
               icon="bookmark-outline"
@@ -346,6 +422,35 @@ const styles = StyleSheet.create({
   },
   segmentTextActive: {
     color: COLORS.bg,
+  },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 14,
+  },
+  checking: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  checkingText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+  },
+  sortBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.accentSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  sortText: {
+    color: COLORS.accent,
+    fontSize: 12,
+    fontWeight: '700',
   },
   gridContent: {
     padding: 12,

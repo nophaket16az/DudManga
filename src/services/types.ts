@@ -112,6 +112,11 @@ export interface BookmarkItem {
   type: string;
   linkedSources?: LinkedSeriesRef[];
   addedAt: number;
+  latestChapter?: string;
+  /** Day the newest chapter came out. */
+  latestChapterAt?: number;
+  /** When the site was last asked for new chapters. */
+  checkedAt?: number;
 }
 
 export interface HistoryItem {

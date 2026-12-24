@@ -77,6 +77,16 @@ export const SOURCES: SourceConfig[] = [
   },
 ];
 
+/** Combining fewer sites than this would be the same as opening a single site. */
+export const MIN_MERGED_SOURCES = 2;
+
+/** The saved choice of sites to combine; every site when nothing usable was saved. */
+export function readMergedSources(saved: unknown): SourceId[] {
+  const all = SOURCES.map((s) => s.id);
+  const chosen = Array.isArray(saved) ? all.filter((id) => saved.includes(id)) : [];
+  return chosen.length >= MIN_MERGED_SOURCES ? chosen : all;
+}
+
 export const SOURCE_MAP: Record<SourceId, SourceConfig> = {
   gomanga: SOURCES[0],
   darkmanga: SOURCES[1],

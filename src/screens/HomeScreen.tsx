@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  Dimensions,
   FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   View,
@@ -16,8 +18,19 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { fetchAggregatedCatalog } from '../services/gomanga';
-import { mergeSeriesCardsAcrossSources } from '../services/seriesMatcher';
-import { SOURCES, type SourceFilter } from '../services/sources';
+import { appendSeriesCards } from '../services/seriesMatcher';
+import {
+  getSourceById,
+  SOURCES,
+  type SourceFilter,
+  type SourceId,
+} from '../services/sources';
+import {
+  getHomeSource,
+  getMergedSources,
+  saveHomeSource,
+  saveMergedSources,
+} from '../services/storage';
 import {
   checkForAppUpdate,
   getUpdateUrl,
@@ -25,8 +38,9 @@ import {
 } from '../services/updater';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { MangaCard } from '../components/MangaCard';
+import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
+import { SourcePickerModal } from '../components/SourcePickerModal';
 import { UpdateModal } from '../components/UpdateModal';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -43,8 +57,10 @@ function formatTimeHHMM(ts: number): string {
 export function HomeScreen() {
   const navigation = useNavigation<NavProp>();
 
-  const [selectedSource, setSelectedSource] = useState<SourceFilter>('all');
-  const [mangaOnly, setMangaOnly] = useState(true);
+  const [selectedSource, setSelectedSource] = useState<SourceFilter | null>(null);
+  const [mergedSources, setMergedSources] = useState<SourceId[]>([]);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [mangaOnly, setMangaOnly] = useState(false);
 
   const [items, setItems] = useState<MangaCardItem[]>([]);
   const [page, setPage] = useState(1);
@@ -54,13 +70,12 @@ export function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  // Some sites are on screen while slower ones are still loading.
-  const [filling, setFilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [updateModalVisible, setUpdateModalVisible] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
 
+  const sourceBarRef = useRef<ScrollViewInstance>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   // A newer load aborts the previous one, so late results never replace newer ones.
@@ -71,14 +86,13 @@ export function HomeScreen() {
     async (
       targetPage: number,
       mode: 'initial' | 'refresh' | 'more',
-      srcFilter: SourceFilter,
+      sites: SourceId[],
       onlyManga: boolean
     ) => {
       if (requestRef.current && mode === 'more') return;
       requestRef.current?.abort();
       const request = new AbortController();
       requestRef.current = request;
-      setFilling(false);
 
       if (mode === 'initial') {
         setLoading(true);
@@ -92,25 +106,24 @@ export function HomeScreen() {
       }
 
       const previous = mode === 'more' ? itemsRef.current : [];
-      // A refresh keeps the current list until everything has arrived, so it never shrinks.
-      const showPartials = mode !== 'refresh' || itemsRef.current.length === 0;
       const showItems = (loaded: MangaCardItem[]) =>
-        setItems(mergeSeriesCardsAcrossSources([...previous, ...loaded]));
+        setItems(appendSeriesCards(previous, loaded));
 
       try {
         const result = await fetchAggregatedCatalog(
-          srcFilter,
+          sites,
           targetPage,
           onlyManga,
           request.signal,
-          showPartials
-            ? (partial) => {
+          // A refresh keeps the current list until everything has arrived, so it never shrinks.
+          mode === 'refresh'
+            ? undefined
+            : (partial) => {
                 if (request.signal.aborted) return;
                 showItems(partial);
                 setLoading(false);
-                setFilling(true);
+                setLoadingMore(true);
               }
-            : undefined
         );
         if (request.signal.aborted) return;
         showItems(result.items);
@@ -134,7 +147,6 @@ export function HomeScreen() {
           setLoading(false);
           setRefreshing(false);
           setLoadingMore(false);
-          setFilling(false);
         }
       }
     },
@@ -142,8 +154,37 @@ export function HomeScreen() {
   );
 
   useEffect(() => {
-    void loadPage(1, 'initial', selectedSource, mangaOnly);
-  }, [loadPage, selectedSource, mangaOnly]);
+    void Promise.all([getHomeSource(), getMergedSources()]).then(([source, merged]) => {
+      setMergedSources(merged);
+      setSelectedSource(source);
+    });
+  }, []);
+
+  const sites = useMemo(() => {
+    if (!selectedSource) return null;
+    return selectedSource === 'all' ? mergedSources : [selectedSource];
+  }, [selectedSource, mergedSources]);
+
+  const handleSelectSource = (source: SourceFilter) => {
+    setSelectedSource(source);
+    void saveHomeSource(source);
+  };
+
+  const handleSaveMerged = (chosen: SourceId[]) => {
+    setPickerVisible(false);
+    setMergedSources(chosen);
+    void saveMergedSources(chosen);
+    handleSelectSource('all');
+  };
+
+  const reload = useCallback(
+    (mode: 'initial' | 'refresh') => {
+      if (sites) void loadPage(1, mode, sites, mangaOnly);
+    },
+    [loadPage, sites, mangaOnly]
+  );
+
+  useEffect(() => reload('initial'), [reload]);
 
   // Silent update check on startup if the user has already saved an update URL.
   useEffect(() => {
@@ -164,17 +205,17 @@ export function HomeScreen() {
     const sub = AppState.addEventListener('change', (state) => {
       const stale = Date.now() - lastFetchedRef.current > AUTO_REFRESH_MS;
       if (state === 'active' && stale && !requestRef.current) {
-        void loadPage(1, 'refresh', selectedSource, mangaOnly);
+        reload('refresh');
       }
     });
     return () => sub.remove();
-  }, [loadPage, selectedSource, mangaOnly]);
+  }, [reload]);
 
   const handleLoadMore = useCallback(() => {
-    if (!loading && !refreshing && !loadingMore && !filling && hasNextPage) {
-      void loadPage(page + 1, 'more', selectedSource, mangaOnly);
+    if (sites && !loading && !refreshing && !loadingMore && hasNextPage) {
+      void loadPage(page + 1, 'more', sites, mangaOnly);
     }
-  }, [loading, refreshing, loadingMore, filling, hasNextPage, loadPage, page, selectedSource, mangaOnly]);
+  }, [loading, refreshing, loadingMore, hasNextPage, loadPage, page, sites, mangaOnly]);
 
   const handlePressCard = useCallback(
     (item: MangaCardItem) => {
@@ -197,15 +238,16 @@ export function HomeScreen() {
     [handlePressCard]
   );
 
+  const merged = selectedSource === 'all';
+  const mergedLabel = `รวม ${mergedSources.length} เว็บ`;
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={styles.brand}>DudManga</Text>
           <Text style={styles.subtitle}>
-            {selectedSource === 'all'
-              ? `รวม ${SOURCES.length} เว็บ`
-              : SOURCES.find((s) => s.id === selectedSource)?.name}
+            {merged ? mergedLabel : selectedSource ? getSourceById(selectedSource).name : ''}
             {lastUpdatedAt ? ` • อัปเดต ${formatTimeHHMM(lastUpdatedAt)}` : ''}
           </Text>
         </View>
@@ -246,33 +288,48 @@ export function HomeScreen() {
 
       <View style={styles.sourceBarWrap}>
         <ScrollView
+          // Laid out again once the saved site is known, so its chip can be scrolled into view.
+          key={selectedSource ? 'ready' : 'loading'}
+          ref={sourceBarRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.sourceBar}
         >
-          <Pressable
-            onPress={() => setSelectedSource('all')}
-            style={[
-              styles.sourceChip,
-              selectedSource === 'all' && styles.sourceChipActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.sourceChipText,
-                selectedSource === 'all' && styles.sourceChipTextActive,
-              ]}
-            >
-              {`รวม ${SOURCES.length} เว็บ`}
-            </Text>
-          </Pressable>
-
+          {selectedSource ? (
+            <View style={[styles.mergedChip, merged && styles.mergedChipActive]}>
+              <Pressable
+                onPress={() => handleSelectSource('all')}
+                accessibilityState={{ selected: merged }}
+                style={styles.mergedLabel}
+              >
+                <Text style={[styles.sourceChipText, merged && styles.sourceChipTextActive]}>
+                  {mergedLabel}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setPickerVisible(true)}
+                accessibilityLabel="เลือกเว็บที่จะรวม"
+                style={[styles.mergedSettings, merged && styles.mergedSettingsActive]}
+              >
+                <Ionicons
+                  name="options-outline"
+                  size={15}
+                  color={merged ? COLORS.bg : COLORS.textSecondary}
+                />
+              </Pressable>
+            </View>
+          ) : null}
           {SOURCES.map((src) => {
             const active = selectedSource === src.id;
             return (
               <Pressable
                 key={src.id}
-                onPress={() => setSelectedSource(src.id)}
+                onPress={() => handleSelectSource(src.id)}
+                onLayout={(event) => {
+                  const { x, width } = event.nativeEvent.layout;
+                  if (!active || x + width <= Dimensions.get('window').width) return;
+                  sourceBarRef.current?.scrollTo({ x: x - 60, animated: false });
+                }}
                 style={[
                   styles.sourceChip,
                   active && { backgroundColor: src.badgeColor, borderColor: src.badgeColor },
@@ -303,7 +360,7 @@ export function HomeScreen() {
       ) : error && items.length === 0 ? (
         <ErrorView
           message={error}
-          onRetry={() => void loadPage(1, 'initial', selectedSource, mangaOnly)}
+          onRetry={() => reload('initial')}
         />
       ) : (
         <FlatList
@@ -316,15 +373,11 @@ export function HomeScreen() {
             styles.listContent,
             items.length === 0 && styles.emptyContent,
           ]}
-          initialNumToRender={8}
-          maxToRenderPerBatch={6}
-          windowSize={5}
-          updateCellsBatchingPeriod={50}
-          removeClippedSubviews
+          {...CARD_GRID_PROPS}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => void loadPage(1, 'refresh', selectedSource, mangaOnly)}
+              onRefresh={() => reload('refresh')}
               tintColor={COLORS.accent}
               colors={[COLORS.accent]}
               progressBackgroundColor={COLORS.surface}
@@ -340,12 +393,10 @@ export function HomeScreen() {
             />
           }
           ListFooterComponent={
-            loadingMore || filling ? (
+            loadingMore ? (
               <View style={styles.footerLoader}>
                 <ActivityIndicator size="small" color={COLORS.accent} />
-                <Text style={styles.footerText}>
-                  {filling ? 'กำลังโหลดเว็บที่เหลือ...' : 'กำลังโหลดหน้าถัดไป...'}
-                </Text>
+                <Text style={styles.footerText}>กำลังโหลดเพิ่ม...</Text>
               </View>
             ) : !hasNextPage && items.length > 0 ? (
               <Text style={styles.endText}>สิ้นสุดรายการแล้ว</Text>
@@ -353,6 +404,13 @@ export function HomeScreen() {
           }
         />
       )}
+
+      <SourcePickerModal
+        visible={pickerVisible}
+        selected={mergedSources}
+        onClose={() => setPickerVisible(false)}
+        onSave={handleSaveMerged}
+      />
 
       <UpdateModal
         visible={updateModalVisible}
@@ -460,9 +518,33 @@ const styles = StyleSheet.create({
     paddingVertical: 6.5,
     borderRadius: 999,
   },
-  sourceChipActive: {
+  mergedChip: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+  },
+  mergedChipActive: {
     backgroundColor: COLORS.accent,
     borderColor: COLORS.accent,
+  },
+  mergedLabel: {
+    justifyContent: 'center',
+    paddingLeft: 12,
+    paddingRight: 9,
+    paddingVertical: 6.5,
+  },
+  mergedSettings: {
+    justifyContent: 'center',
+    paddingLeft: 9,
+    paddingRight: 12,
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.border,
+  },
+  mergedSettingsActive: {
+    borderLeftColor: COLORS.accentDark,
   },
   sourceDot: {
     width: 7,

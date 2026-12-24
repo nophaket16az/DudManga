@@ -34,6 +34,7 @@ import {
   resolveSeriesUrlFromChapter,
   searchAllSources,
 } from '../services/gomanga';
+import { findLatestChapter } from '../services/bookmarkUpdates';
 import {
   buildCanonicalSeriesKey,
   extractSearchQueryFromTitle,
@@ -329,6 +330,7 @@ export function MangaDetailScreen() {
       coverUrl: detail.coverUrl || initialCover || '',
       type: detail.type,
       linkedSources,
+      ...findLatestChapter(Object.values(sourceDetails).flatMap((d) => d.chapters)),
     });
     setBookmarked(next);
   };

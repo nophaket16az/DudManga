@@ -129,6 +129,18 @@ function MangaCardBase({
 
 export const MangaCard = memo(MangaCardBase);
 
+/**
+ * List settings for a two-column grid of cards. The numbers count rows, not cards: adding several
+ * rows in one go blocks the screen long enough to see, so rows are added one at a time, further ahead.
+ */
+export const CARD_GRID_PROPS = {
+  initialNumToRender: 4,
+  maxToRenderPerBatch: 1,
+  windowSize: 7,
+  updateCellsBatchingPeriod: 50,
+  removeClippedSubviews: true,
+} as const;
+
 const styles = StyleSheet.create({
   card: {
     flex: 1,

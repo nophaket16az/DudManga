@@ -21,11 +21,11 @@ import {
   type ComicType,
 } from '../services/categories';
 import { fetchCategoryCatalog } from '../services/gomanga';
-import { mergeSeriesCardsAcrossSources } from '../services/seriesMatcher';
+import { appendSeriesCards } from '../services/seriesMatcher';
 import { getSourceById, type SourceFilter } from '../services/sources';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { MangaCard } from '../components/MangaCard';
+import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type LoadMode = 'initial' | 'refresh' | 'more';
@@ -80,7 +80,7 @@ export function CategoryScreen() {
       setError(null);
       const previous = mode === 'more' ? itemsRef.current : [];
       const showItems = (loaded: MangaCardItem[]) =>
-        setItems(mergeSeriesCardsAcrossSources([...previous, ...loaded]));
+        setItems(appendSeriesCards(previous, loaded));
       try {
         const result = await fetchCategoryCatalog(
           { category, type, source, page: targetPage },
@@ -201,10 +201,7 @@ export function CategoryScreen() {
           renderItem={renderItem}
           columnWrapperStyle={styles.row}
           contentContainerStyle={{ flexGrow: 1, padding: 12, paddingBottom: 24 + insets.bottom }}
-          initialNumToRender={8}
-          maxToRenderPerBatch={6}
-          windowSize={5}
-          removeClippedSubviews
+          {...CARD_GRID_PROPS}
           refreshControl={
             <RefreshControl
               refreshing={loading === 'refresh'}

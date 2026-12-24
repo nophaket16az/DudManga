@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeUrl } from './parser';
 import { buildCanonicalSeriesKey } from './seriesMatcher';
-import type { SourceId } from './sources';
+import type { BookmarkUpdate } from './bookmarkUpdates';
+import { readMergedSources, SOURCES, type SourceFilter, type SourceId } from './sources';
 import type {
   BookmarkItem,
   HistoryItem,
@@ -16,6 +17,8 @@ const KEYS = {
   readChapterKeys: '@gomanga/read_chapter_keys',
   linkedSeries: '@gomanga/linked_series',
   recentSearches: '@gomanga/recent_searches',
+  homeSource: '@gomanga/home_source',
+  mergedSources: '@gomanga/merged_sources',
 } as const;
 
 const MAX_HISTORY = 100;
@@ -116,6 +119,33 @@ export async function toggleBookmark(
   return true;
 }
 
+/** Reads the list again first, so bookmarks added or removed during a check are kept that way. */
+export async function saveBookmarkUpdates(
+  updates: ReadonlyMap<string, BookmarkUpdate>
+): Promise<BookmarkItem[]> {
+  const list = (await getBookmarks()).map((b) => ({ ...b, ...updates.get(b.seriesUrl) }));
+  if (updates.size > 0) await writeJson(KEYS.bookmarks, list);
+  return list;
+}
+
+export async function getHomeSource(): Promise<SourceFilter> {
+  const saved = await readJson<string>(KEYS.homeSource, '');
+  if (saved === 'all') return 'all';
+  return (SOURCES.find((s) => s.id === saved) ?? SOURCES[0]).id;
+}
+
+export async function saveHomeSource(source: SourceFilter): Promise<void> {
+  await writeJson(KEYS.homeSource, source);
+}
+
+export async function getMergedSources(): Promise<SourceId[]> {
+  return readMergedSources(await readJson<unknown>(KEYS.mergedSources, null));
+}
+
+export async function saveMergedSources(sources: SourceId[]): Promise<void> {
+  await writeJson(KEYS.mergedSources, sources);
+}
+
 export async function getHistory(): Promise<HistoryItem[]> {
   const items = await readJson<HistoryItem[]>(KEYS.history, []);
   return Array.isArray(items) ? items : [];
@@ -209,10 +239,13 @@ export async function clearHistory(): Promise<void> {
   await writeJson(KEYS.history, []);
 }
 
+export async function getAllLinkedSeries(): Promise<Record<string, LinkedSeriesRecord>> {
+  return (await readJson<Record<string, LinkedSeriesRecord>>(KEYS.linkedSeries, {})) ?? {};
+}
+
 export async function getLinkedSeries(canonicalKey: string): Promise<LinkedSeriesRef[]> {
   if (!canonicalKey) return [];
-  const all = await readJson<Record<string, LinkedSeriesRecord>>(KEYS.linkedSeries, {});
-  return all?.[canonicalKey]?.links ?? [];
+  return (await getAllLinkedSeries())[canonicalKey]?.links ?? [];
 }
 
 export async function saveLinkedSeries(

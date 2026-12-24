@@ -59,10 +59,21 @@ test('findPageAtOffset finds the page inside strips much taller than the screen'
   assert.equal(layout.findPageAtOffset([], 10), 0);
 });
 
-test('countPagesToPrefetch loads several normal pages but only one giant strip', () => {
-  assert.equal(layout.countPagesToPrefetch(Array(20).fill({ width: 1000, height: 1449 }), 0), 6);
-  assert.equal(layout.countPagesToPrefetch(Array(20).fill({ width: 720, height: 17801 }), 0), 1);
+test('countPagesToPrefetch loads several normal pages but never decodes a giant strip twice', () => {
+  const page = { width: 1000, height: 1449 };
+  const strip = { width: 720, height: 17801 };
+  assert.equal(layout.countPagesToPrefetch(Array(20).fill(page), 0), 6);
+  assert.equal(layout.countPagesToPrefetch(Array(20).fill(strip), 0), 0);
+  assert.equal(layout.countPagesToPrefetch([page, page, page, strip, page], 0), 2);
+  assert.equal(layout.countPagesToPrefetch([page, undefined], 0), 1);
   assert.equal(layout.countPagesToPrefetch(Array(3).fill({ width: 1000, height: 1449 }), 2), 0);
+});
+
+test('isGiantStrip singles out pages that are heavy to draw', () => {
+  assert.equal(layout.isGiantStrip({ width: 800, height: 19021 }), true);
+  assert.equal(layout.isGiantStrip({ width: 900, height: 8000 }), true);
+  assert.equal(layout.isGiantStrip({ width: 1000, height: 1449 }), false);
+  assert.equal(layout.isGiantStrip(undefined), false);
 });
 
 test('chapter cache shares one request and serves it again', async () => {

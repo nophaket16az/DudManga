@@ -23,7 +23,7 @@ import {
 } from '../services/storage';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
-import { MangaCard } from '../components/MangaCard';
+import { CARD_GRID_PROPS, MangaCard } from '../components/MangaCard';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -34,7 +34,7 @@ export function SearchScreen() {
   const [input, setInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [selectedSource, setSelectedSource] = useState<SourceFilter>('all');
-  const [mangaOnly, setMangaOnly] = useState(true);
+  const [mangaOnly, setMangaOnly] = useState(false);
 
   const [items, setItems] = useState<MangaCardItem[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -263,11 +263,7 @@ export function SearchScreen() {
           renderItem={renderItem}
           columnWrapperStyle={styles.row}
           contentContainerStyle={[styles.listContent, items.length === 0 && styles.emptyContent]}
-          initialNumToRender={8}
-          maxToRenderPerBatch={6}
-          windowSize={5}
-          updateCellsBatchingPeriod={50}
-          removeClippedSubviews
+          {...CARD_GRID_PROPS}
           ListHeaderComponent={
             items.length > 0 ? (
               <Text style={styles.resultMeta}>

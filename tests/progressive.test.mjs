@@ -4,6 +4,8 @@ import test from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { mergePagesAsTheyArrive } = require('../.tmp-test/progressivePages.js');
+const { appendSeriesCards, mergeSeriesCardsAcrossSources } = require('../.tmp-test/seriesMatcher.js');
+const { readMergedSources, SOURCES } = require('../.tmp-test/sources.js');
 
 const card = (sourceId, title) => ({
   id: `${sourceId}:${title}`,
@@ -71,4 +73,30 @@ test('a failed site is skipped, and only a total failure is an error', async () 
   const result = await mergePagesAsTheyArrive([down(), after(5, page('upmanga', ['Bleach']))], 1);
   assert.deepEqual(titles(result.items), ['Bleach']);
   await assert.rejects(mergePagesAsTheyArrive([down(), down()], 1), /HTTP 503/);
+});
+
+test('adding cards leaves the ones already on screen untouched, so they are not redrawn', () => {
+  const shown = appendSeriesCards([], page('gomanga', ['Naruto', 'Bleach']).items);
+  const next = appendSeriesCards(shown, page('upmanga', ['Blue Lock', 'Naruto']).items);
+  assert.deepEqual(titles(next), ['Naruto', 'Bleach', 'Blue Lock']);
+  assert.equal(next[1], shown[1]);
+  assert.notEqual(next[0], shown[0]);
+  assert.equal(shown[0].linkedSources.length, 1);
+});
+
+test('adding cards in steps gives the same list as merging everything at once', () => {
+  const a = page('gomanga', ["The Weapon's Return", 'Naruto', 'Bleach']).items;
+  const b = page('upmanga', ['The Weapon Return', 'Blue Lock', 'Bleach']).items;
+  assert.deepEqual(
+    appendSeriesCards(appendSeriesCards([], a), b),
+    mergeSeriesCardsAcrossSources([...a, ...b])
+  );
+});
+
+test('the saved choice of sites to combine survives bad data and needs at least two sites', () => {
+  const all = SOURCES.map((s) => s.id);
+  assert.deepEqual(readMergedSources(['manga168', 'gomanga']), ['gomanga', 'manga168']);
+  assert.deepEqual(readMergedSources(['gomanga', 'closed-site', 'upmanga']), ['gomanga', 'upmanga']);
+  assert.deepEqual(readMergedSources(['gomanga']), all);
+  assert.deepEqual(readMergedSources(null), all);
 });

@@ -4,6 +4,7 @@ import { Image, type ImageLoadEventData } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { getPageSize, rememberPageSize } from '../services/pageSizes';
+import { isGiantStrip } from '../services/readerLayout';
 
 interface ReaderPageImageProps {
   uri: string;
@@ -28,6 +29,11 @@ function ReaderPageImageBase({
 }: ReaderPageImageProps) {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [retryKey, setRetryKey] = useState(0);
+  // 16-bit colour halves what Android sends to the graphics chip, which is what stalls scrolling on
+  // giant strips. Fixed at mount, because changing it would reload the picture.
+  const [decodeFormat] = useState<'rgb' | 'argb'>(() =>
+    isGiantStrip(getPageSize(uri)) ? 'rgb' : 'argb'
+  );
   const source = useMemo(() => ({ uri, headers }), [uri, headers]);
 
   const handleLoad = (event: ImageLoadEventData) => {
@@ -67,6 +73,7 @@ function ReaderPageImageBase({
         cachePolicy="memory-disk"
         recyclingKey={uri}
         allowDownscaling
+        decodeFormat={decodeFormat}
         transition={0}
         onLoad={handleLoad}
         onError={() => setStatus('error')}

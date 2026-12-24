@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+
+const require = createRequire(import.meta.url);
+const {
+  chapterPagesFor,
+  checkBookmarksForUpdates,
+  findLatestChapter,
+  formatDay,
+  parseChapterDate,
+  sortBookmarks,
+} = require('../.tmp-test/bookmarkUpdates.js');
+
+const day = (y, m, d) => new Date(y, m - 1, d).getTime();
+const ch = (number, date) => ({ number, title: `ตอนที่ ${number}`, url: `https://x.test/${number}`, date });
+const bookmark = (title, extra = {}) => ({
+  seriesUrl: `https://x.test/${title}`,
+  title,
+  coverUrl: '',
+  type: 'Manga',
+  addedAt: 0,
+  ...extra,
+});
+const order = (list) => list.map((b) => b.title);
+
+test('parseChapterDate reads the date formats the sites use', () => {
+  assert.equal(parseChapterDate('ธันวาคม 23, 2026'), day(2026, 12, 23));
+  assert.equal(parseChapterDate('พฤษภาคม 7, 2025'), day(2025, 5, 7));
+  assert.equal(parseChapterDate('2026-12-23'), day(2026, 12, 23));
+  assert.equal(parseChapterDate(''), undefined);
+  assert.equal(parseChapterDate('เร็ว ๆ นี้'), undefined);
+});
+
+test('findLatestChapter works for sites that list the oldest chapter first', () => {
+  const expected = { latestChapter: 'ตอนที่ 200', latestChapterAt: day(2026, 12, 23) };
+  const oldestFirst = [ch('1', 'กุมภาพันธ์ 9, 2025'), ch('200', 'ธันวาคม 23, 2026')];
+  assert.deepEqual(findLatestChapter(oldestFirst), expected);
+  assert.deepEqual(findLatestChapter([...oldestFirst].reverse()), expected);
+  assert.deepEqual(findLatestChapter([]), {});
+});
+
+test('sortBookmarks puts the newest chapter first and unchecked titles last', () => {
+  const list = [
+    bookmark('unchecked', { addedAt: 9 }),
+    bookmark('old', { latestChapterAt: day(2026, 1, 1), addedAt: 3 }),
+    bookmark('new', { latestChapterAt: day(2026, 12, 23), addedAt: 1 }),
+    bookmark('new, saved later', { latestChapterAt: day(2026, 12, 23), addedAt: 2 }),
+  ];
+  assert.deepEqual(order(sortBookmarks(list, 'updated')), ['new, saved later', 'new', 'old', 'unchecked']);
+  assert.deepEqual(order(sortBookmarks(list, 'added')), ['unchecked', 'old', 'new, saved later', 'new']);
+  assert.equal(list[0].title, 'unchecked');
+});
+
+test('checkBookmarksForUpdates skips recent checks, survives failures and limits parallel loads', async () => {
+  const now = day(2026, 12, 24);
+  let running = 0;
+  let peak = 0;
+  const asked = [];
+  const load = async ({ seriesUrl: url }) => {
+    asked.push(url);
+    peak = Math.max(peak, ++running);
+    await new Promise((r) => setTimeout(r, 5));
+    running--;
+    if (url.endsWith('down')) throw new Error('HTTP 503');
+    return [ch('5', '2026-12-23')];
+  };
+  const list = [
+    ...['a', 'b', 'c', 'd', 'down'].map((t) => bookmark(t)),
+    bookmark('fresh', { checkedAt: now - 60_000 }),
+  ];
+  const updates = await checkBookmarksForUpdates(list, load, { now });
+  assert.equal(peak, 3);
+  assert.equal(asked.includes('https://x.test/fresh'), false);
+  assert.deepEqual([...updates.keys()].sort(), ['a', 'b', 'c', 'd'].map((t) => `https://x.test/${t}`));
+  assert.deepEqual(updates.get('https://x.test/a'), {
+    latestChapter: 'ตอนที่ 5',
+    latestChapterAt: day(2026, 12, 23),
+    checkedAt: now,
+  });
+  const forced = await checkBookmarksForUpdates(list, load, { now, force: true });
+  assert.equal(forced.has('https://x.test/fresh'), true);
+});
+
+test('a check that misses the newest site never moves a bookmark back in time', async () => {
+  const now = day(2026, 12, 24);
+  const known = { latestChapter: 'ตอนที่ 302', latestChapterAt: day(2026, 12, 24) };
+  const list = [bookmark('a', known)];
+  const older = await checkBookmarksForUpdates(list, async () => [ch('298', '2026-11-27')], { now });
+  assert.deepEqual(older.get(list[0].seriesUrl), { checkedAt: now });
+  const newer = await checkBookmarksForUpdates(list, async () => [ch('303', '2026-12-25')], { now });
+  assert.equal(newer.get(list[0].seriesUrl).latestChapter, 'ตอนที่ 303');
+});
+
+test('chapterPagesFor lists every linked site once', () => {
+  const link = (sourceId, seriesUrl) => ({ sourceId, seriesUrl, title: '' });
+  const item = bookmark('a', { linkedSources: [link('gomanga', 'https://go.test/a')] });
+  assert.deepEqual(
+    chapterPagesFor(item, [link('gomanga', 'https://go.test/a'), link('sodsai', 'https://sod.test/a')]),
+    ['https://x.test/a', 'https://go.test/a', 'https://sod.test/a']
+  );
+});
+
+test('formatDay describes how long ago a chapter came out', () => {
+  const now = new Date(2026, 11, 24, 1, 0).getTime();
+  assert.equal(formatDay(day(2026, 12, 24), now), 'วันนี้');
+  assert.equal(formatDay(day(2026, 12, 23), now), 'เมื่อวาน');
+  assert.equal(formatDay(day(2026, 12, 14), now), '10 วันก่อน');
+  assert.equal(formatDay(day(2026, 10, 1), now), '2 เดือนก่อน');
+  assert.equal(formatDay(day(2024, 10, 1), now), '2 ปีก่อน');
+});

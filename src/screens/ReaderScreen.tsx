@@ -35,6 +35,7 @@ import {
   buildPageLayouts,
   countPagesToPrefetch,
   findPageAtOffset,
+  isGiantStrip,
   type PageLayout,
 } from '../services/readerLayout';
 import { buildCanonicalSeriesKey } from '../services/seriesMatcher';
@@ -403,7 +404,9 @@ export function ReaderScreen() {
       .then(async (data) => {
         await measureFirstPages(data, url);
         const first = (data.sources[0]?.images ?? data.images)[0];
-        if (first) await Image.prefetch(first, { headers: imageHeaders(url) });
+        if (first && !isGiantStrip(getPageSize(first))) {
+          await Image.prefetch(first, { headers: imageHeaders(url) });
+        }
       })
       .catch(() => {
         preloadedNextRef.current = null;
@@ -596,7 +599,7 @@ export function ReaderScreen() {
           renderItem={renderPage}
           getItemLayout={getItemLayout}
           removeClippedSubviews={false}
-          windowSize={7}
+          windowSize={9}
           initialNumToRender={2}
           maxToRenderPerBatch={2}
           maintainVisibleContentPosition={KEEP_READING_POSITION}

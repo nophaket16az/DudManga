@@ -7,6 +7,7 @@ const parser = require('../.tmp-test/parser.js');
 const matcher = require('../.tmp-test/seriesMatcher.js');
 const gomanga = require('../.tmp-test/gomanga.js');
 const manga168 = require('../.tmp-test/manga168.js');
+const sources = require('../.tmp-test/sources.js');
 const updaterParser = require('../.tmp-test/updaterParser.js');
 
 test('decodeHtmlEntities handles numeric and named entities', () => {
@@ -218,7 +219,7 @@ test('live: manga168 catalog, search, detail, chapter, and image referer', async
 });
 
 test('live: 7-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
-  const catalog = await gomanga.fetchAggregatedCatalog('all', 1, true);
+  const catalog = await gomanga.fetchAggregatedCatalog(sources.SOURCES.map((s) => s.id), 1, true);
   assert.ok(catalog.items.length >= 20, `expected >=20 aggregated items, got ${catalog.items.length}`);
 
   const weapons = catalog.items.filter((i) => /100\s+Million\s+Years\s+Later/i.test(i.title));

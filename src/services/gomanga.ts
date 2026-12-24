@@ -30,6 +30,7 @@ import {
 } from './sources';
 import type {
   ChapterData,
+  ChapterSummary,
   LinkedSeriesRef,
   MangaCardItem,
   MangaDetail,
@@ -155,19 +156,16 @@ export async function fetchCategoryCatalog(
   );
 }
 
+/** One page of the newest titles from the given sites, with the same title shown once. */
 export async function fetchAggregatedCatalog(
-  sourceFilter: SourceFilter,
+  sources: SourceId[],
   page = 1,
   mangaOnly = true,
   signal?: AbortSignal,
   onPartial?: (items: MangaCardItem[]) => void
 ): Promise<PaginatedCards> {
-  if (sourceFilter !== 'all') {
-    return fetchSourceCatalog(sourceFilter, page, mangaOnly, signal);
-  }
-
   return mergePagesAsTheyArrive(
-    SOURCES.map((src) => fetchSourceCatalog(src.id, page, mangaOnly, signal)),
+    sources.map((id) => fetchSourceCatalog(id, page, mangaOnly, signal)),
     page,
     onPartial
   );
@@ -290,6 +288,15 @@ export async function fetchMangaDetail(
   }
   const html = await fetchHtml(seriesUrl, signal);
   return parseMangaDetail(html, seriesUrl, source.id);
+}
+
+/** Chapters from several sites' pages for one title. Rejects only when every site failed. */
+export async function fetchChapterLists(seriesUrls: string[]): Promise<ChapterSummary[]> {
+  const details = await Promise.allSettled(seriesUrls.map((url) => fetchMangaDetail(url)));
+  if (details.every((d) => d.status === 'rejected')) {
+    throw new Error('ไม่สามารถโหลดรายชื่อตอนจากทุกเว็บไซต์ได้');
+  }
+  return details.flatMap((d) => (d.status === 'fulfilled' ? d.value.chapters : []));
 }
 
 export async function fetchChapter(

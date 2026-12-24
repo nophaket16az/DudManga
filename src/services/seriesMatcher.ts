@@ -256,8 +256,19 @@ function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaC
 }
 
 export function mergeSeriesCardsAcrossSources(cards: MangaCardItem[]): MangaCardItem[] {
-  const mergedList: MangaCardItem[] = [];
-  const keyToIndex = new Map<string, number>();
+  return appendSeriesCards([], cards);
+}
+
+/**
+ * Adds cards to an already merged list. Existing cards are not compared with each other again, and
+ * those that gain nothing stay the same object, so React does not redraw them.
+ */
+export function appendSeriesCards(
+  merged: MangaCardItem[],
+  cards: MangaCardItem[]
+): MangaCardItem[] {
+  const mergedList = [...merged];
+  const keyToIndex = new Map(merged.map((card, index) => [card.canonicalKey ?? card.id, index]));
 
   for (const card of cards) {
     const canonicalKey = card.canonicalKey || buildCanonicalSeriesKey(card.title) || card.url;

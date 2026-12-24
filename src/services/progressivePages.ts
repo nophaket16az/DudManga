@@ -1,4 +1,4 @@
-import { mergeSeriesCardsAcrossSources } from './seriesMatcher';
+import { appendSeriesCards } from './seriesMatcher';
 import type { MangaCardItem, PaginatedCards } from './types';
 
 /** Sites that answer this close together are shown as one mixed batch. */
@@ -37,7 +37,7 @@ export async function mergePagesAsTheyArrive(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const mergeWaiting = () => {
-    items = mergeSeriesCardsAcrossSources([...items, ...interleave(waiting)]);
+    items = appendSeriesCards(items, interleave(waiting));
     waiting = [];
   };
 
