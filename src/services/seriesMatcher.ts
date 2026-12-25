@@ -35,6 +35,7 @@ const SPINOFF_OR_SEQUEL_WORDS = new Set([
   'iv',
 ]);
 
+const THAI_LETTER = /[\u0E00-\u0E7F]/;
 const MAX_MEMO_ENTRIES = 5000;
 
 /** Titles are compared pairwise, so each derived key would otherwise be rebuilt thousands of times. */
@@ -53,21 +54,25 @@ function memoizeByString<T>(compute: (input: string) => T): (input: string) => T
 function extractLatinPrefix(title: string): string {
   const cleaned = (title ?? '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return '';
-  const thaiIdx = cleaned.search(/[\u0E00-\u0E7F]/);
+  const thaiIdx = cleaned.search(THAI_LETTER);
   const candidate = thaiIdx === -1 ? cleaned : cleaned.slice(0, thaiIdx);
   return candidate.replace(/[\s\-:|/–—]+$/g, '').replace(/^[\s\-:|/–—]+/g, '').trim();
 }
 
-const extractThaiPart = memoizeByString((title: string): string => {
-  const cleaned = (title ?? '').replace(/\s+/g, ' ').trim();
-  const thaiIdx = cleaned.search(/[\u0E00-\u0E7F]/);
+/**
+ * The Thai name without spaces, which sites put in different places. An English name after it is
+ * left out, but not a word that marks another part of the story.
+ */
+const thaiName = memoizeByString((title: string): string => {
+  const thaiIdx = (title ?? '').search(THAI_LETTER);
   if (thaiIdx === -1) return '';
-  return cleaned
+  return title
     .slice(thaiIdx)
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .split(' ')
+    .filter((word) => !/^[a-z]+$/.test(word) || SPINOFF_OR_SEQUEL_WORDS.has(word))
+    .join('');
 });
 
 export function extractSearchQueryFromTitle(title: string): string {
@@ -121,6 +126,54 @@ function jaccardSimilarity(a: string, b: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
+const ARTICLES = new Set(['the', 'a', 'an']);
+const JOINING_WORDS = new Set(['of', 'and']);
+
+/** The words without articles and plurals, as sites drop "The" and the mark in "Party's". */
+function mainWords(key: string): string[] {
+  return tokenize(key.replace(/\bim\b/g, 'i am'))
+    .filter((word) => !ARTICLES.has(word))
+    .map((word) => (/[^s]s$/.test(word) && word.length > 3 ? word.slice(0, -1) : word));
+}
+
+interface TitleNames {
+  /** Titles with one of these in common are the same. */
+  exact: readonly string[];
+  /** The same too, unless one site has both titles with different chapters. */
+  similar: readonly string[];
+}
+
+const namesOf = memoizeByString((title: string): TitleNames => {
+  const key = buildCanonicalSeriesKey(title);
+  if (!key) return { exact: [], similar: [] };
+  // "Full-Time" and "FullTime", or "10,000" and "10000".
+  const exact = [`name:${withoutSpaces(key)}`];
+  const similar: string[] = [];
+
+  const words = mainWords(key);
+  if (words.length >= 2) exact.push(`words:${words.join('')}`);
+  // Some titles have the English name after the Thai one.
+  const lastWords = mainWords(normalizeForKey(/[^\u0E00-\u0E7F]*$/.exec(title)?.[0] ?? ''));
+  if (THAI_LETTER.test(key) && lastWords.length >= 3) exact.push(`words:${lastWords.join('')}`);
+  // "Return of the Frozen Player" and "The Frozen Player Returns". Other small words count:
+  // healing monsters is not healing with monsters.
+  const sorted = [...new Set(words.filter((word) => !JOINING_WORDS.has(word)))].sort();
+  if (sorted.length >= 3) similar.push(`sorted:${sorted.join(' ')}`);
+
+  const thai = thaiName(title);
+  if (thai.length >= 10) similar.push(`thai:${thai}`);
+  return { exact, similar };
+});
+
+function hasSameName(titleA: string, titleB: string): boolean {
+  const a = namesOf(titleA);
+  const b = namesOf(titleB);
+  return (
+    a.exact.some((name) => b.exact.includes(name)) ||
+    a.similar.some((name) => b.similar.includes(name))
+  );
+}
+
 function isSafePrefixMatch(keyA: string, keyB: string): boolean {
   const tokensA = tokenize(keyA);
   const tokensB = tokenize(keyB);
@@ -144,13 +197,28 @@ function isSafePrefixMatch(keyA: string, keyB: string): boolean {
   return true;
 }
 
-function isSameThaiSubtitle(titleA: string, titleB: string): boolean {
-  const thaiA = extractThaiPart(titleA);
-  const thaiB = extractThaiPart(titleB);
-  if (thaiA.length < 10 || thaiB.length < 10) return false;
-  if (thaiA === thaiB) return true;
-  const [shorter, longer] = thaiA.length < thaiB.length ? [thaiA, thaiB] : [thaiB, thaiA];
-  return shorter.length >= 12 && longer.startsWith(shorter);
+/** BlackCat ends some long titles after this many letters, in the middle of a word. */
+const CUT_TITLE_LENGTH = 100;
+
+/**
+ * Whether one Thai name goes on where the other ends. Other stories can begin the same way, so it
+ * only counts for a title that was cut short, or when the English names begin the same too.
+ */
+function hasSameThaiStart(titleA: string, titleB: string): boolean {
+  const [short, long] =
+    thaiName(titleA).length < thaiName(titleB).length ? [titleA, titleB] : [titleB, titleA];
+  if (thaiName(short).length < 12 || !thaiName(long).startsWith(thaiName(short))) return false;
+  if (short.trim().length === CUT_TITLE_LENGTH) return true;
+
+  const wordsA = tokenize(buildCanonicalSeriesKey(titleA));
+  const wordsB = tokenize(buildCanonicalSeriesKey(titleB));
+  const isOtherPart = (words: readonly string[]) =>
+    words.some((word) => SPINOFF_OR_SEQUEL_WORDS.has(word));
+  return (
+    wordsA[0] === wordsB[0] &&
+    wordsA[1] === wordsB[1] &&
+    isOtherPart(wordsA) === isOtherPart(wordsB)
+  );
 }
 
 export function isSameSeries(
@@ -161,10 +229,7 @@ export function isSameSeries(
   const keyA = buildCanonicalSeriesKey(titleA);
   const keyB = buildCanonicalSeriesKey(titleB);
   if (!keyA || !keyB) return false;
-  // "Full-Time" and "FullTime", or "10,000" and "10000".
-  if (withoutSpaces(keyA) === withoutSpaces(keyB)) return true;
-
-  if (isSameThaiSubtitle(titleA, titleB)) return true;
+  if (hasSameName(titleA, titleB)) return true;
 
   if (altTitlesA) {
     const alts = altTitlesA
@@ -174,6 +239,10 @@ export function isSameSeries(
     if (alts.includes(keyB)) return true;
   }
 
+  if (hasSameThaiStart(titleA, titleB)) return true;
+
+  // A Thai key falls apart into syllables, so these would match names that only begin the same.
+  if (THAI_LETTER.test(keyA) || THAI_LETTER.test(keyB)) return false;
   if (isSafePrefixMatch(keyA, keyB)) return true;
 
   return jaccardSimilarity(keyA, keyB) >= 0.85;
@@ -248,6 +317,22 @@ export function parseChapterNumericOrder(chapterNum: string): number {
   return Number.isFinite(n) ? n : -1;
 }
 
+function latestNumber(label: string | undefined): number {
+  return parseChapterNumericOrder(normalizeChapterNumber(undefined, label));
+}
+
+/** Whether a site has both titles, with a different number of chapters. */
+function areDifferentPages(a: MangaCardItem, b: MangaCardItem): boolean {
+  return (a.linkedSources ?? []).some((linkA) =>
+    (b.linkedSources ?? []).some(
+      (linkB) =>
+        linkA.sourceId === linkB.sourceId &&
+        linkA.seriesUrl !== linkB.seriesUrl &&
+        latestNumber(linkA.latestChapter) !== latestNumber(linkB.latestChapter)
+    )
+  );
+}
+
 function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaCardItem {
   const incomingLinks: LinkedSeriesRef[] =
     incoming.linkedSources && incoming.linkedSources.length > 0
@@ -263,18 +348,20 @@ function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaC
         ];
 
   const mergedLinks = [...(existing.linkedSources ?? [])];
+  let url = existing.url;
   for (const link of incomingLinks) {
-    if (!mergedLinks.some((l) => l.sourceId === link.sourceId)) {
+    const index = mergedLinks.findIndex((l) => l.sourceId === link.sourceId);
+    if (index === -1) {
       mergedLinks.push(link);
+    } else if (latestNumber(link.latestChapter) > latestNumber(mergedLinks[index].latestChapter)) {
+      // The site has the title twice, and this page has more chapters.
+      if (url === mergedLinks[index].seriesUrl) url = link.seriesUrl;
+      mergedLinks[index] = link;
     }
   }
 
-  const existingNum = parseChapterNumericOrder(
-    normalizeChapterNumber(undefined, existing.chapterLabel)
-  );
-  const incomingNum = parseChapterNumericOrder(
-    normalizeChapterNumber(undefined, incoming.chapterLabel)
-  );
+  const existingNum = latestNumber(existing.chapterLabel);
+  const incomingNum = latestNumber(incoming.chapterLabel);
 
   const bestChapterLabel =
     incomingNum > existingNum ? incoming.chapterLabel : existing.chapterLabel || incoming.chapterLabel;
@@ -286,6 +373,7 @@ function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaC
 
   return {
     ...existing,
+    url,
     title: preferIncomingTitle ? incoming.title : existing.title,
     coverUrl: bestCover,
     chapterLabel: bestChapterLabel,
@@ -306,8 +394,19 @@ export function appendSeriesCards(
   merged: MangaCardItem[],
   cards: MangaCardItem[]
 ): MangaCardItem[] {
-  const mergedList = [...merged];
-  const keyToIndex = new Map(merged.map((card, index) => [card.canonicalKey ?? card.id, index]));
+  // A result that turns out to be the same title as an earlier one leaves an empty place behind.
+  const results: Array<MangaCardItem | null> = [...merged];
+  const byName = new Map<string, Set<number>>();
+  const indexesFor = (name: string) => byName.get(name) ?? new Set<number>();
+  const register = (card: MangaCardItem, index: number) => {
+    const names = [`key:${card.canonicalKey ?? card.id}`];
+    for (const title of new Set([card.title, ...(card.linkedSources ?? []).map((l) => l.title)])) {
+      const { exact, similar } = namesOf(title);
+      names.push(...exact, ...similar);
+    }
+    for (const name of names) byName.set(name, indexesFor(name).add(index));
+  };
+  merged.forEach(register);
 
   for (const card of cards) {
     const canonicalKey = card.canonicalKey || buildCanonicalSeriesKey(card.title) || card.url;
@@ -329,27 +428,47 @@ export function appendSeriesCards(
             ],
     };
 
-    let targetIndex = keyToIndex.get(canonicalKey);
-    if (targetIndex === undefined) {
-      // Fuzzy fallback catches possessive differences, Thai subtitle matches, and long-title prefixes.
-      for (let i = 0; i < mergedList.length; i++) {
-        if (isSameSeries(mergedList[i].title, card.title)) {
-          targetIndex = i;
-          break;
-        }
+    const { exact, similar } = namesOf(card.title);
+    const matches = new Set<number>();
+    for (const name of [`key:${canonicalKey}`, ...exact]) {
+      for (const index of indexesFor(name)) if (results[index]) matches.add(index);
+    }
+    for (const name of similar) {
+      for (const index of indexesFor(name)) {
+        const result = results[index];
+        if (result && !areDifferentPages(result, normalizedCard)) matches.add(index);
       }
     }
-
-    if (targetIndex === undefined) {
-      keyToIndex.set(canonicalKey, mergedList.length);
-      mergedList.push(normalizedCard);
-    } else {
-      mergedList[targetIndex] = mergeTwoCards(mergedList[targetIndex], normalizedCard);
-      keyToIndex.set(canonicalKey, targetIndex);
+    if (matches.size === 0) {
+      // Long names that begin the same or share nearly all words. That is too little to also join
+      // two results with each other.
+      const index = results.findIndex(
+        (result) =>
+          result && !hasSameName(result.title, card.title) && isSameSeries(result.title, card.title)
+      );
+      if (index !== -1) matches.add(index);
     }
+
+    if (matches.size === 0) {
+      register(normalizedCard, results.push(normalizedCard) - 1);
+      continue;
+    }
+    // This card can show that two results are one title, by having the English name of one and the
+    // Thai name of the other.
+    const [target, ...others] = [...matches].sort((a, b) => a - b);
+    let result = mergeTwoCards(results[target] as MangaCardItem, normalizedCard);
+    for (const index of others) {
+      const other = results[index] as MangaCardItem;
+      if (areDifferentPages(result, other)) continue;
+      result = mergeTwoCards(result, other);
+      results[index] = null;
+      register(other, target);
+    }
+    results[target] = result;
+    register(normalizedCard, target);
   }
 
-  return mergedList;
+  return results.filter((result) => result !== null);
 }
 
 export function mergeChaptersAcrossSources(

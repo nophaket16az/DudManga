@@ -7,16 +7,90 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { showTitleAgain, useHiddenTitles } from '../components/useHiddenTitles';
-import { applyVisibleSources, useVisibleSources } from '../components/useVisibleSources';
+import {
+  applySyncHidden,
+  applyVisibleSources,
+  useSyncHidden,
+  useVisibleSources,
+} from '../components/useVisibleSources';
+import {
+  HAS_PERFORMANCE_MODE,
+  isPerformanceModeOn,
+  setPerformanceMode,
+} from '../services/performanceMode';
 import { ALL_SOURCE_IDS, SOURCES, type SourceId } from '../services/sources';
-import { saveVisibleSources } from '../services/storage';
+import { saveSyncHiddenSources, saveVisibleSources } from '../services/storage';
 import type { RootStackParamList } from '../navigation/types';
+
+const PICTURE_MODES = [
+  { performance: false, name: 'แบบเดิม', detail: 'ใช้ได้กับทุกเครื่อง' },
+  {
+    performance: true,
+    name: 'Performance',
+    detail: 'สำหรับเครื่องไม่แรง ตัดรูปยาวเป็นชิ้นสั้นแล้วต่อกัน และเตรียมรูปไว้ก่อนเลื่อนถึง',
+  },
+];
+
+function PictureModePicker() {
+  const [performance, setPerformance] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    isPerformanceModeOn().then(setPerformance, () => setPerformance(false));
+  }, []);
+
+  const choose = (next: boolean) => {
+    if (next === performance) return;
+    setPerformance(next);
+    setPerformanceMode(next).catch(() => setPerformance(!next));
+  };
+
+  return (
+    <>
+      <View style={[styles.sectionHeader, styles.nextSection]}>
+        <Text style={styles.sectionTitle}>การแสดงรูป</Text>
+      </View>
+      <View style={styles.card}>
+        {PICTURE_MODES.map((mode, index) => {
+          const on = mode.performance === performance;
+          return (
+            <Pressable
+              key={mode.name}
+              onPress={() => choose(mode.performance)}
+              accessibilityRole="radio"
+              accessibilityLabel={mode.name}
+              accessibilityState={{ checked: on }}
+              style={({ pressed }) => [
+                styles.row,
+                index > 0 && styles.rowBorder,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.modeText}>
+                <Text style={styles.modeName}>{mode.name}</Text>
+                <Text style={styles.modeDetail}>{mode.detail}</Text>
+              </View>
+              <Ionicons
+                name={on ? 'radio-button-on' : 'radio-button-off'}
+                size={22}
+                color={on ? COLORS.accent : COLORS.textMuted}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={styles.hint}>
+        ถ้าเปิด Performance แล้วรูปแสดงผิดปกติ ให้เปลี่ยนกลับเป็นแบบเดิม
+      </Text>
+    </>
+  );
+}
 
 export function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const hiddenTitles = useHiddenTitles();
   const saved = useVisibleSources();
+  const syncHidden = useSyncHidden() ?? false;
   const [draft, setDraft] = useState<SourceId[] | null>(null);
   const visible = draft ?? saved ?? [];
 
@@ -36,6 +110,11 @@ export function SettingsScreen() {
   };
   const toggle = (id: SourceId) =>
     change(ALL_SOURCE_IDS.filter((s) => (s === id ? !visible.includes(s) : visible.includes(s))));
+
+  const toggleSyncHidden = () => {
+    applySyncHidden(!syncHidden);
+    void saveSyncHiddenSources(!syncHidden);
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -97,12 +176,41 @@ export function SettingsScreen() {
         </View>
 
         <Text style={styles.hint}>
-          เว็บที่ปิดจะไม่แสดงและไม่โหลดในหน้าอัปเดตล่าสุด หมวดหมู่ ค้นหา และการซิงค์ตอน
-          ต้องเปิดไว้อย่างน้อย 1 เว็บ
+          เว็บที่ปิดจะไม่แสดงและไม่โหลดในหน้าอัปเดตล่าสุด หมวดหมู่ และค้นหา ต้องเปิดไว้อย่างน้อย 1
+          เว็บ
         </Text>
+
+        <View style={[styles.card, styles.syncCard]}>
+          <Pressable
+            onPress={toggleSyncHidden}
+            accessibilityRole="switch"
+            accessibilityLabel="ซิงค์ตอนกับเว็บที่ปิดไว้"
+            accessibilityState={{ checked: syncHidden }}
+            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+          >
+            <View style={styles.modeText}>
+              <Text style={styles.modeName}>ซิงค์ตอนกับเว็บที่ปิดไว้</Text>
+              <Text style={styles.modeDetail}>
+                {syncHidden
+                  ? 'เปิดเรื่องแล้วยังเห็นตอนจากทุกเว็บ และบุ๊กมาร์กยังเช็กตอนใหม่จากทุกเว็บ'
+                  : 'เปิดเรื่องแล้วเห็นตอนจากเว็บที่เปิดไว้เท่านั้น โหลดน้อยกว่า'}
+              </Text>
+            </View>
+            <View pointerEvents="none">
+              <Switch
+                value={syncHidden}
+                thumbColor={COLORS.text}
+                trackColor={{ false: COLORS.border, true: COLORS.accentDark }}
+              />
+            </View>
+          </Pressable>
+        </View>
+
         <Text style={styles.hint}>
           บุ๊กมาร์กและประวัติการอ่านยังอยู่ครบ เรื่องที่บันทึกไว้จากเว็บที่ปิดก็ยังเปิดอ่านได้
         </Text>
+
+        {HAS_PERFORMANCE_MODE ? <PictureModePicker /> : null}
 
         <View style={[styles.sectionHeader, styles.nextSection]}>
           <Text style={styles.sectionTitle}>แบล็กลิสต์ ({hiddenTitles.length} เรื่อง)</Text>
@@ -215,6 +323,24 @@ const styles = StyleSheet.create({
   },
   nameOff: {
     color: COLORS.textMuted,
+  },
+  modeText: {
+    flex: 1,
+    paddingVertical: 11,
+    gap: 3,
+  },
+  modeName: {
+    color: COLORS.text,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  modeDetail: {
+    color: COLORS.textSecondary,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  syncCard: {
+    marginTop: 12,
   },
   nextSection: {
     marginTop: 18,

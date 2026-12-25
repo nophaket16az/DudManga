@@ -118,6 +118,14 @@ export function visibleSourcesFrom(hidden: unknown): SourceId[] {
   return visible.length > 0 ? visible : [...ALL_SOURCE_IDS];
 }
 
+/** The sites that chapters come from: the visible ones, or all when the reader chose that. */
+export function syncSourcesFrom(
+  visible: readonly SourceId[],
+  syncHidden: unknown
+): readonly SourceId[] {
+  return syncHidden === true ? ALL_SOURCE_IDS : visible;
+}
+
 /** The saved choice of sites to combine; every visible site when nothing usable was saved. */
 export function readMergedSources(
   saved: unknown,

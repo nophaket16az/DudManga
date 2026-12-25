@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { SOURCES, homeSourceFor, readMergedSources, visibleSourcesFrom } = require('../.tmp-test/sources.js');
+const { SOURCES, homeSourceFor, readMergedSources, syncSourcesFrom, visibleSourcesFrom } = require('../.tmp-test/sources.js');
 const { visibleLinks } = require('../.tmp-test/seriesMatcher.js');
 const { chapterPagesFor } = require('../.tmp-test/bookmarkUpdates.js');
 const { getCategoryById, sourcesForCategory } = require('../.tmp-test/categories.js');
@@ -65,6 +65,12 @@ test('bookmark checks skip hidden sites but always look at the page that was boo
     link('gomanga').seriesUrl,
     link('sodsai').seriesUrl,
   ]);
+});
+
+test('chapters come from hidden sites too only when that is switched on', () => {
+  assert.deepEqual(syncSourcesFrom(['sodsai'], true), all);
+  assert.deepEqual(syncSourcesFrom(['sodsai'], false), ['sodsai']);
+  assert.deepEqual(syncSourcesFrom(['sodsai'], 'broken'), ['sodsai']);
 });
 
 test('categories only offer visible sites', () => {

@@ -50,7 +50,7 @@ import {
   getLinkedSeries,
   getReadChapterKeys,
   getReadChapters,
-  getVisibleSources,
+  getSyncSources,
   isBookmarked,
   isChapterMarkedRead,
   removeLinkFromSeries,
@@ -68,7 +68,7 @@ import type { RootStackParamList } from '../navigation/types';
 import { ErrorView, LoadingView } from '../components/StateView';
 import { confirmRemoveBookmark } from '../components/confirmRemoveBookmark';
 import { confirmHideTitle, showTitleAgain, useHiddenTitles } from '../components/useHiddenTitles';
-import { useVisibleSources } from '../components/useVisibleSources';
+import { useSyncSources } from '../components/useVisibleSources';
 
 type DetailRouteProp = RouteProp<RootStackParamList, 'MangaDetail'>;
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -155,9 +155,9 @@ export function MangaDetailScreen() {
   const [detail, setDetail] = useState<MangaDetail | null>(null);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(paramSeriesUrl ?? null);
   const [canonicalKey, setCanonicalKey] = useState<string>('');
-  // Every known link is kept and saved; only the ones to visible sites are shown and loaded.
+  // Every known link is kept and saved; only the ones to synced sites are shown and loaded.
   const [linkedSources, setLinkedSources] = useState<LinkedSeriesRef[]>(initialLinks ?? []);
-  const visibleSources = useVisibleSources() ?? ALL_SOURCE_IDS;
+  const syncSources = useSyncSources() ?? ALL_SOURCE_IDS;
   const [sourceDetails, setSourceDetails] = useState<Record<string, MangaDetail>>({});
   const [selectedSourceFilter, setSelectedSourceFilter] = useState<'all' | SourceId>('all');
   const [syncing, setSyncing] = useState(false);
@@ -245,7 +245,7 @@ export function MangaDetailScreen() {
       // Sync chapters across the other websites in the background without blocking UI.
       setSyncing(true);
       try {
-        const visible = await getVisibleSources();
+        const sources = await getSyncSources();
         const [saved, discovered] = await Promise.all([
           getLinkedSeries(cKey),
           findLinkedSourcesForSeries(
@@ -253,7 +253,7 @@ export function MangaDetailScreen() {
             primary.sourceId,
             targetUrl,
             primary.altTitles,
-            visible
+            sources
           ),
         ]);
 
@@ -269,7 +269,7 @@ export function MangaDetailScreen() {
         );
         setLinkedSources(mergedLinks);
         await saveLinkedSeries(cKey, primary.title, mergedLinks, saved.removedUrls);
-        await hydrateExtraDetails(primary, visibleLinks(mergedLinks, visible, primary.sourceId), {
+        await hydrateExtraDetails(primary, visibleLinks(mergedLinks, sources, primary.sourceId), {
           [primary.sourceId]: primary,
         });
       } finally {
@@ -338,8 +338,8 @@ export function MangaDetailScreen() {
   );
 
   const shownLinks = useMemo(
-    () => visibleLinks(linkedSources, visibleSources, detail?.sourceId),
-    [linkedSources, visibleSources, detail?.sourceId]
+    () => visibleLinks(linkedSources, syncSources, detail?.sourceId),
+    [linkedSources, syncSources, detail?.sourceId]
   );
 
   const syncedChapters = useMemo<SyncedChapter[]>(() => {
@@ -443,7 +443,7 @@ export function MangaDetailScreen() {
     if (!trimmed) return;
     setLinkSearching(true);
     try {
-      const results = await searchAllSources(trimmed, visibleSources, false);
+      const results = await searchAllSources(trimmed, syncSources, false);
       // This page itself stands for its own site.
       setLinkResults(results.flatMap(toLinks).filter((l) => l.sourceId !== detail?.sourceId));
     } finally {
@@ -462,7 +462,7 @@ export function MangaDetailScreen() {
       const { [ref.sourceId]: _replaced, ...otherDetails } = sourceDetails;
       await hydrateExtraDetails(
         detail,
-        visibleLinks(nextLinks, visibleSources, detail.sourceId),
+        visibleLinks(nextLinks, syncSources, detail.sourceId),
         otherDetails
       );
     } finally {
@@ -877,7 +877,7 @@ export function MangaDetailScreen() {
                 <TextInput
                   value={linkQuery}
                   onChangeText={setLinkQuery}
-                  placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${visibleSources.length} เว็บ...`}
+                  placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${syncSources.length} เว็บ...`}
                   placeholderTextColor={COLORS.textMuted}
                   style={styles.modalInput}
                   returnKeyType="search"

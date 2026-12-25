@@ -3,7 +3,7 @@
     "name": "DudManga",
     "slug": "gomanga-app",
     "scheme": "dudmanga",
-    "version": "1.2.12",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.gomanga.reader",
-      "versionCode": 17,
+      "versionCode": 18,
       "adaptiveIcon": {
         "backgroundColor": "#0B0D12",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -33,6 +33,7 @@
       "expo-image",
       "./plugins/with-android-native-libs.js",
       "./plugins/with-android-widget-links.js",
+      "./plugins/with-android-performance-mode.js",
       [
         "react-native-android-widget",
         {

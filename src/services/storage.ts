@@ -13,6 +13,7 @@ import {
   ALL_SOURCE_IDS,
   homeSourceFor,
   readMergedSources,
+  syncSourcesFrom,
   visibleSourcesFrom,
   type SourceFilter,
   type SourceId,
@@ -35,6 +36,7 @@ const KEYS = {
   homeSource: '@gomanga/home_source',
   mergedSources: '@gomanga/merged_sources',
   hiddenSources: '@gomanga/hidden_sources',
+  syncHiddenSources: '@gomanga/sync_hidden_sources',
   hiddenTitles: '@gomanga/hidden_titles',
 } as const;
 
@@ -142,6 +144,21 @@ export async function saveVisibleSources(visible: readonly SourceId[]): Promise<
     KEYS.hiddenSources,
     ALL_SOURCE_IDS.filter((id) => !visible.includes(id))
   );
+}
+
+/** Whether chapters still come from the sites that are not shown. Off unless switched on. */
+export async function getSyncHiddenSources(): Promise<boolean> {
+  return (await readJson<unknown>(KEYS.syncHiddenSources, false)) === true;
+}
+
+export async function saveSyncHiddenSources(on: boolean): Promise<void> {
+  await writeJson(KEYS.syncHiddenSources, on);
+}
+
+/** The sites to look for chapters on. */
+export async function getSyncSources(): Promise<readonly SourceId[]> {
+  const [visible, syncHidden] = await Promise.all([getVisibleSources(), getSyncHiddenSources()]);
+  return syncSourcesFrom(visible, syncHidden);
 }
 
 export async function getHiddenTitles(): Promise<HiddenTitle[]> {

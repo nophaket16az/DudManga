@@ -215,14 +215,14 @@ export function unlinkFromBookmarks(
   );
 }
 
-/** The same title can be weeks ahead on another site, so every linked site that is shown counts. */
+/** The same title can be weeks ahead on another site, so every linked site in `sources` counts. */
 export function chapterPagesFor(
   bookmark: BookmarkItem,
   savedLinks: LinkedSeriesRef[],
   removedUrls: readonly string[] = [],
-  visible: readonly SourceId[] = ALL_SOURCE_IDS
+  sources: readonly SourceId[] = ALL_SOURCE_IDS
 ): string[] {
-  const links = visibleLinks([...(bookmark.linkedSources ?? []), ...savedLinks], visible)
+  const links = visibleLinks([...(bookmark.linkedSources ?? []), ...savedLinks], sources)
     .map((l) => l.seriesUrl)
     .filter((url) => !removedUrls.includes(url));
   return [...new Set([bookmark.seriesUrl, ...links])];
