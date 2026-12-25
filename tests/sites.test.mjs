@@ -5,6 +5,7 @@ import test from 'node:test';
 const require = createRequire(import.meta.url);
 const gomanga = require('../.tmp-test/gomanga.js');
 const matcher = require('../.tmp-test/seriesMatcher.js');
+const { parseMgekoChaptersHtml } = require('../.tmp-test/mgeko.js');
 const { parseCardList } = require('../.tmp-test/parser.js');
 const { chapterPagesFor, trimReadKeys } = require('../.tmp-test/bookmarkUpdates.js');
 
@@ -117,4 +118,32 @@ test('trimReadKeys never forgets how far a title was read', () => {
   const keys = ['b::3', 'b::2', 'b::1', 'a::9', 'a::8', 'a::10'];
   assert.deepEqual(trimReadKeys(keys, 10), keys);
   assert.deepEqual(trimReadKeys(keys, 2), ['b::3', 'b::2', 'a::10']);
+});
+
+test('Mgeko chapters skip disabled nav links, icon-only series links, and format Django dates', async () => {
+  const chListHtml = `<body><ul class="chapter-list">
+    <li><a href="/reader/en/kagura-bachi-chapter-143-eng-li/"><strong class="chapter-title">143-eng-li</strong><time datetime="Dec. 19, 2026, 5:50 a.m.">6 days</time></a></li>
+    <li><a href="/reader/en/kagura-bachi-chapter-142-eng-li/"><strong class="chapter-title">142-eng-li</strong><time datetime="Dec. 6, 2026, 11:50 a.m.">2 weeks</time></a></li>
+  </ul></body>`;
+  const list = parseMgekoChaptersHtml(chListHtml);
+  assert.deepEqual(list.map((c) => c.number), ['143', '142']);
+  assert.equal(list[0].date, '2026-12-19');
+  assert.equal(list[1].date, '2026-12-06');
+
+  const url = 'https://www.mgeko.cc/reader/en/kagura-bachi-chapter-143-eng-li/';
+  const html = `<body>
+    <a href="/manga/kagura-bachi/" class="navChapter"><i class="fas fa-angle-double-left"></i></a>
+    <a href="/manga/kagura-bachi/" title="Kagurabachi">Kagurabachi</a>
+    <a class="prevchap" href="/reader/en/kagura-bachi-chapter-142-eng-li/"><span>Prev</span></a>
+    <a class="nextchap isDisabled" href="#"><span>Next</span></a>
+    <div id="chapter-reader">
+      <img class="mgr-page" src="https://imgsrv5.com/sv2/comic/kagura-bachi/chapter-143/0.jpg" />
+    </div>
+  </body>`;
+  const { result } = await withPages({ [url]: html }, () => gomanga.fetchChapter(url));
+  assert.equal(result.seriesTitle, 'Kagurabachi');
+  assert.equal(result.seriesUrl, 'https://www.mgeko.cc/manga/kagura-bachi/');
+  assert.equal(result.prevUrl, 'https://www.mgeko.cc/reader/en/kagura-bachi-chapter-142-eng-li/');
+  assert.equal(result.nextUrl, null);
+  assert.deepEqual(result.images, ['https://imgsrv5.com/sv2/comic/kagura-bachi/chapter-143/0.jpg']);
 });

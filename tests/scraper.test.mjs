@@ -296,7 +296,38 @@ test('live: nanomanga catalog, search, detail, chapter, and image', async () => 
   assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
 });
 
-test('live: 10-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
+test('live: mgeko catalog, search, detail, chapter, and image', async () => {
+  const catalog = await gomanga.fetchSourceCatalog('mgeko', 1, true);
+  assert.ok(catalog.items.length >= 15, `expected >=15 mgeko items, got ${catalog.items.length}`);
+  assert.equal(catalog.hasNextPage, true);
+
+  const search = await gomanga.searchSource('mgeko', 'Kagurabachi', true);
+  assert.ok(
+    search.some((i) => i.url.includes('/manga/kagura-bachi')),
+    'expected mgeko Kagurabachi search result'
+  );
+
+  const detail = await gomanga.fetchMangaDetail('https://www.mgeko.cc/manga/kagura-bachi/');
+  assert.ok(detail.chapters.length >= 50, `expected >=50 mgeko chapters, got ${detail.chapters.length}`);
+  assert.match(detail.chapters[0].date, /^\d{4}-\d{2}-\d{2}$/);
+
+  const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
+  assert.ok(chapter.images.length >= 1, 'expected mgeko chapter images >= 1');
+  assert.ok(chapter.seriesUrl, 'expected mgeko seriesUrl');
+  assert.ok(
+    chapter.seriesTitle.toLowerCase().includes('kagurabachi'),
+    `unexpected mgeko seriesTitle: ${chapter.seriesTitle}`
+  );
+  assert.ok(chapter.prevUrl, 'expected mgeko latest chapter to have prevUrl');
+
+  const imgRes = await fetch(chapter.images[0], {
+    headers: { Referer: 'https://www.mgeko.cc/', 'User-Agent': gomanga.USER_AGENT },
+  });
+  assert.equal(imgRes.status, 200, `expected mgeko image HTTP 200, got ${imgRes.status}`);
+  assert.match(imgRes.headers.get('content-type') ?? '', /^image\//i);
+});
+
+test('live: 11-source catalog merges screenshot duplicates and syncs Kagurabachi', async () => {
   const catalog = await gomanga.fetchAggregatedCatalog(sources.SOURCES.map((s) => s.id), 1, true);
   assert.ok(catalog.items.length >= 20, `expected >=20 aggregated items, got ${catalog.items.length}`);
 

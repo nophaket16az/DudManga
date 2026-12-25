@@ -8,7 +8,8 @@ export type SourceId =
   | 'manga168'
   | 'blackcat'
   | 'bullymanga'
-  | 'nanomanga';
+  | 'nanomanga'
+  | 'mgeko';
 
 export type SourceFilter = 'all' | SourceId;
 
@@ -102,6 +103,14 @@ export const SOURCES: SourceConfig[] = [
     badgeColor: '#84CC16',
     supportsHtmlSearch: true,
   },
+  {
+    id: 'mgeko',
+    name: 'Mgeko (EN)',
+    shortName: 'Mgeko',
+    baseUrl: 'https://www.mgeko.cc',
+    badgeColor: '#14B8A6',
+    supportsHtmlSearch: true,
+  },
 ];
 
 /** Combining fewer sites than this would be the same as opening a single site. */
@@ -125,6 +134,7 @@ export const SOURCE_MAP: Record<SourceId, SourceConfig> = {
   blackcat: SOURCES[7],
   bullymanga: SOURCES[8],
   nanomanga: SOURCES[9],
+  mgeko: SOURCES[10],
 };
 
 export function getSourceById(id: SourceId): SourceConfig {
@@ -146,5 +156,8 @@ export function detectSourceFromUrl(url: string): SourceConfig {
   if (lower.includes('mangablackcat.com')) return SOURCE_MAP.blackcat;
   if (lower.includes('bully-manga.com')) return SOURCE_MAP.bullymanga;
   if (lower.includes('nano-manga.com')) return SOURCE_MAP.nanomanga;
+  if (lower.includes('mgeko.cc') || lower.includes('mgeko.com') || lower.includes('imgsrv5.com')) {
+    return SOURCE_MAP.mgeko;
+  }
   return SOURCE_MAP.gomanga;
 }

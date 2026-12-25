@@ -38,6 +38,10 @@ test('catalogue URLs combine genre, type and page', () => {
     buildCatalogUrl('nanomanga', { category: byId('fantasy'), type: 'manhwa', page: 2 }),
     'https://nano-manga.com/page/2/?s=&post_type=wp-manga&genre%5B%5D=fantasy&genre%5B%5D=manhwa&op=1&m_orderby=latest'
   );
+  assert.equal(
+    buildCatalogUrl('mgeko', { category: byId('fantasy'), type: 'manhwa', page: 2 }),
+    'https://www.mgeko.cc/browse-comics/?sort=latest&page=2&type=Manhwa&include_genres=Fantasy'
+  );
 });
 
 test('a source without the genre has no URL, instead of showing its whole catalogue', () => {
@@ -96,4 +100,14 @@ test('live: categories and types work on BlackCat, BullyManga, and NanoManga', a
   assert.ok(cat.items.length > 0 && cat.items.every((i) => i.sourceId === 'blackcat'));
   assert.ok(bully.items.length > 0 && bully.items.every((i) => i.sourceId === 'bullymanga' && i.type === 'Manga'));
   assert.ok(nano.items.length > 0 && nano.items.every((i) => i.sourceId === 'nanomanga' && i.type === 'Manhwa'));
+});
+
+test('live: categories and types work on Mgeko', async () => {
+  const mgeko = await fetchCategoryCatalog({
+    category: byId('fantasy'),
+    type: 'manga',
+    source: 'mgeko',
+    page: 1,
+  });
+  assert.ok(mgeko.items.length > 0 && mgeko.items.every((i) => i.sourceId === 'mgeko'));
 });

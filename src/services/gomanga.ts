@@ -35,6 +35,12 @@ import {
   searchManga168,
 } from './manga168';
 import {
+  fetchMgekoCatalog,
+  fetchMgekoChapter,
+  fetchMgekoDetail,
+  searchMgeko,
+} from './mgeko';
+import {
   fetchNanoCatalog,
   fetchNanoChapter,
   fetchNanoDetail,
@@ -163,6 +169,7 @@ async function fetchCatalogPage(
     return fetchBullyCatalog(url, page, query.type, !query.category, signal);
   }
   if (sourceId === 'nanomanga') return fetchNanoCatalog(url, page, query.type, signal);
+  if (sourceId === 'mgeko') return fetchMgekoCatalog(url, page, query.type, signal);
   if (sourceId === 'singmanga' && page === 1 && !query.category) {
     return fetchSingMangaFirstPage(url, signal);
   }
@@ -242,6 +249,9 @@ export async function searchSource(
   }
   if (sourceId === 'nanomanga') {
     return searchNano(trimmed, mangaOnly, signal);
+  }
+  if (sourceId === 'mgeko') {
+    return searchMgeko(trimmed, mangaOnly, signal);
   }
 
   const src = getSourceById(sourceId);
@@ -363,6 +373,9 @@ export async function fetchMangaDetail(
   if (source.id === 'nanomanga') {
     return fetchNanoDetail(seriesUrl, signal);
   }
+  if (source.id === 'mgeko') {
+    return fetchMgekoDetail(seriesUrl, signal);
+  }
   const html = await fetchHtml(
     source.id === 'slowmanga' ? withoutOldCopy(seriesUrl) : seriesUrl,
     signal
@@ -407,6 +420,13 @@ export async function fetchChapter(
   }
   if (source.id === 'nanomanga') {
     const chapter = await fetchNanoChapter(chapterUrl, signal);
+    if (chapter.seriesUrl) {
+      chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
+    }
+    return chapter;
+  }
+  if (source.id === 'mgeko') {
+    const chapter = await fetchMgekoChapter(chapterUrl, signal);
     if (chapter.seriesUrl) {
       chapterToSeriesCache.set(normalizeUrl(chapterUrl), chapter.seriesUrl);
     }

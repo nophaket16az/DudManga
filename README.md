@@ -1,9 +1,9 @@
 # DudManga
 
-แอปอ่านมังงะบน Android/iOS (React Native + Expo + TypeScript) ที่รวม **10 เว็บไซต์มังงะภาษาไทย** ไว้ในแอปเดียว พร้อมระบบเชื่อมเรื่องเดียวกัน ซิงค์ตอนข้ามเว็บ และอัปเดตแอปผ่านแอปโดยตรง (Self-Update)
+แอปอ่านมังงะบน Android/iOS (React Native + Expo + TypeScript) ที่รวม **11 เว็บไซต์มังงะ** (ไทย 10 + อังกฤษ 1) ไว้ในแอปเดียว พร้อมระบบเชื่อมเรื่องเดียวกัน ซิงค์ตอนข้ามเว็บ และอัปเดตแอปผ่านแอปโดยตรง (Self-Update)
 
 ## ฟีเจอร์หลัก
-- **รวม 10 แหล่งมังงะ** — Themesia 6 เว็บ (`Go-Manga`, `Dark-Manga`, `Up-Manga`, `Sing-Manga`, `SlowManga`, `สดใสเมะ`) + JSON API (`Manga168`) + Custom HTML (`BlackCat`) + Next.js RSC (`BullyManga`) + Madara (`NanoManga`) (หน้าแรกเลือกดูทีละเว็บ หรือรวมเฉพาะเว็บที่เลือกเองได้ และจำที่เลือกไว้ ส่วนหมวดหมู่และค้นหาดูรวมทุกเว็บได้)
+- **รวม 11 แหล่งมังงะ** — Themesia 6 เว็บ (`Go-Manga`, `Dark-Manga`, `Up-Manga`, `Sing-Manga`, `SlowManga`, `สดใสเมะ`) + JSON API (`Manga168`) + Custom HTML (`BlackCat`) + Next.js RSC (`BullyManga`) + Madara (`NanoManga`) + `Mgeko (EN)` (หน้าแรกเลือกดูทีละเว็บ หรือรวมเฉพาะเว็บที่เลือกเองได้ และจำที่เลือกไว้ ส่วนหมวดหมู่และค้นหาดูรวมทุกเว็บได้)
 - **แยกหมวดหมู่ 25 หมวด** — กรองต่อด้วยประเภท (มังงะ/มังฮวา/มันฮวา) และเว็บได้ โดยแสดงเว็บที่ตอบก่อนทันที
 - **กรองเฉพาะมังงะญี่ปุ่น (`Manga`)** และ **Auto-refresh** เมื่อสลับกลับเข้าแอปเกิน 2 นาที
 - **เชื่อมเรื่องเดียวกัน & ซิงค์ตอนข้ามเว็บ** — จับคู่ชื่ออังกฤษ/ไทยอัตโนมัติ (ตัด `'s`, รองรับชื่อไทย/prefix แบบปลอดภัยกันภาคแยกซ้อนกัน), เพิ่ม/ลบเว็บเชื่อมเองได้, และซิงค์สถานะอ่านแล้วข้ามเว็บ
@@ -31,7 +31,7 @@
 │   ├── screens/                    # Home, Search, Library, MangaDetail, Reader
 │   ├── widget/                     # Android home screen widget (bookmarks)
 │   └── services/                   # sources, parser, gomanga, seriesMatcher, storage, updater
-├── tests/scraper.test.mjs          # Unit & live 10-source integration tests
+├── tests/scraper.test.mjs          # Unit & live 11-source integration tests
 └── .github/workflows/
     ├── ci.yml                      # TypeScript check on push/PR to main
     └── release.yml                 # Auto-build & publish DudManga.apk on tag v*
@@ -42,7 +42,7 @@
 npm install
 npm start          # เปิด Expo Dev Server (สแกน QR ด้วย Expo Go)
 npm run typecheck  # ตรวจ TypeScript
-npm run test:scraper # รัน unit test + เทสต์ดึงข้อมูลสดจากทั้ง 10 เว็บ
+npm run test:scraper # รัน unit test + เทสต์ดึงข้อมูลสดจากทั้ง 11 เว็บ
 ```
 
 ## Build ไฟล์ APK บนเครื่อง Windows
