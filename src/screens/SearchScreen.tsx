@@ -9,18 +9,20 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { searchAllSources } from '../services/gomanga';
+import { joinLinkedCards } from '../services/linkedCards';
 import { getSourceById, type SourceFilter, type SourceId } from '../services/sources';
 import {
   addRecentSearch,
   clearRecentSearches,
+  getAllLinkedSeries,
   getRecentSearches,
 } from '../services/storage';
-import type { MangaCardItem } from '../services/types';
+import type { LinkedSeriesRecord, MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
 import { hideCard, useCardMarks } from '../components/useCardMarks';
@@ -44,7 +46,9 @@ export function SearchScreen() {
   );
   const [mangaOnly, setMangaOnly] = useState(false);
 
-  const [items, setItems] = useState<MangaCardItem[]>([]);
+  const [results, setResults] = useState<MangaCardItem[]>([]);
+  const [linkedSeries, setLinkedSeries] = useState<LinkedSeriesRecord[]>([]);
+  const items = useMemo(() => joinLinkedCards(results, linkedSeries), [results, linkedSeries]);
   const cards = useCardMarks(items);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -59,6 +63,13 @@ export function SearchScreen() {
     };
   }, []);
 
+  // Titles can be linked or unlinked on the page that a result opens.
+  useFocusEffect(
+    useCallback(() => {
+      void getAllLinkedSeries().then((all) => setLinkedSeries(Object.values(all)));
+    }, [])
+  );
+
   const executeSearch = useCallback(
     async (rawQuery: string, sites: SourceId[] | null, onlyManga: boolean) => {
       const query = rawQuery.trim();
@@ -70,14 +81,14 @@ export function SearchScreen() {
 
       setLoading(true);
       setError(null);
-      setItems([]);
+      setResults([]);
       Keyboard.dismiss();
       void addRecentSearch(query).then(setRecentSearches);
 
       try {
-        const results = await searchAllSources(query, sites, onlyManga, controller.signal);
+        const found = await searchAllSources(query, sites, onlyManga, controller.signal);
         if (controller.signal.aborted) return;
-        setItems(results);
+        setResults(found);
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'ค้นหาไม่สำเร็จ');
@@ -107,7 +118,7 @@ export function SearchScreen() {
     abortRef.current?.abort();
     setInput('');
     setActiveQuery('');
-    setItems([]);
+    setResults([]);
     setError(null);
     setLoading(false);
   };
@@ -124,9 +135,10 @@ export function SearchScreen() {
         initialTitle: item.title,
         initialCover: item.coverUrl,
         initialLinks: item.linkedSources,
+        chosenSources: selectedSource === 'all' ? undefined : [selectedSource],
       });
     },
-    [navigation]
+    [navigation, selectedSource]
   );
 
   const showIdleState = !activeQuery && !loading && !error;

@@ -231,9 +231,10 @@ export function HomeScreen() {
         initialTitle: item.title,
         initialCover: item.coverUrl,
         initialLinks: item.linkedSources,
+        chosenSources: sites ?? undefined,
       });
     },
-    [navigation]
+    [navigation, sites]
   );
 
   const merged = selectedSource === 'all';

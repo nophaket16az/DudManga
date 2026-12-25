@@ -118,12 +118,21 @@ export function visibleSourcesFrom(hidden: unknown): SourceId[] {
   return visible.length > 0 ? visible : [...ALL_SOURCE_IDS];
 }
 
-/** The sites that chapters come from: the visible ones, or all when the reader chose that. */
+/** Whether titles sync with every site. On until the reader switches it off. */
+export function readSyncAll(saved: unknown): boolean {
+  return saved !== false;
+}
+
+/**
+ * The sites that chapters of a title come from: all, or only those chosen on the page that the
+ * title was opened from. Pages without such a choice use the visible sites.
+ */
 export function syncSourcesFrom(
   visible: readonly SourceId[],
-  syncHidden: unknown
+  syncAll: boolean,
+  chosen?: readonly SourceId[]
 ): readonly SourceId[] {
-  return syncHidden === true ? ALL_SOURCE_IDS : visible;
+  return syncAll ? ALL_SOURCE_IDS : (chosen ?? visible);
 }
 
 /** The saved choice of sites to combine; every visible site when nothing usable was saved. */

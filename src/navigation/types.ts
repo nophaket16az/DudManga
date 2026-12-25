@@ -20,6 +20,8 @@ export type RootStackParamList = {
     initialTitle?: string;
     initialCover?: string;
     initialLinks?: LinkedSeriesRef[];
+    /** The sites chosen on the page it was opened from; left out when that page shows them all. */
+    chosenSources?: SourceId[];
   };
   Reader: {
     chapterUrl: string;

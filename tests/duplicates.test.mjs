@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { isSameSeries, mergeSeriesCardsAcrossSources } = require('../.tmp-test/seriesMatcher.js');
+const { joinLinkedCards } = require('../.tmp-test/linkedCards.js');
 
 // Titles as the sites wrote them on 2026-12-25.
 const SAME = [
@@ -144,4 +145,46 @@ test('a name that only begins the same does not join two other results', () => {
     card('manga168', 'The Villain Wants to Live'),
   ];
   assert.equal(mergeSeriesCardsAcrossSources(cards).length, 2);
+});
+
+const linkTo = (c) => ({ sourceId: c.sourceId, seriesUrl: c.url, title: c.title });
+const record = (cards, removed = []) => ({
+  canonicalKey: cards[0].title,
+  displayTitle: cards[0].title,
+  links: cards.map(linkTo),
+  removedUrls: removed.map((c) => c.url),
+  updatedAt: 1,
+});
+const baby = card('singmanga', 'The Baby Sprout Blooming in the Family');
+const little = card('blackcat', 'The Little Sprout Growing Up in a Family');
+const other = card('upmanga', 'Another Story');
+
+test('titles that are linked with each other are one search result, whatever their names', () => {
+  const results = mergeSeriesCardsAcrossSources([baby, other, little]);
+  assert.equal(results.length, 3);
+  const joined = joinLinkedCards(results, [record([baby, little])]);
+  assert.deepEqual(joined.map((c) => c.linkedSources.map((l) => l.sourceId)), [['singmanga', 'blackcat'], ['upmanga']]);
+  assert.equal(joined[1], results[1]);
+});
+
+test('a link counts when the address is written a little differently', () => {
+  const results = mergeSeriesCardsAcrossSources([baby, little]);
+  const saved = record([baby, { ...little, url: `${little.url}/` }]);
+  assert.equal(joinLinkedCards(results, [saved]).length, 1);
+});
+
+test('a title that was unlinked stays apart, also when the other title still links back', () => {
+  const results = mergeSeriesCardsAcrossSources([baby, little]);
+  assert.equal(joinLinkedCards(results, [record([baby], [little]), record([little, baby])]).length, 2);
+});
+
+test('linked results stay apart when a site has both with different chapters', () => {
+  const first = at(card('gomanga', 'Genius Ranker of Another World'), 30);
+  const results = mergeSeriesCardsAcrossSources([first, at(card('gomanga', 'Old Ranker'), 171), card('nanomanga', 'Old Ranker')]);
+  assert.equal(joinLinkedCards(results, [record([first, card('nanomanga', 'Old Ranker')])]).length, 2);
+});
+
+test('results without saved links are left as they are', () => {
+  const results = mergeSeriesCardsAcrossSources([baby, little]);
+  assert.equal(joinLinkedCards(results, []), results);
 });

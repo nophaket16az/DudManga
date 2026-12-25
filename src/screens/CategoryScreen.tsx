@@ -133,9 +133,10 @@ export function CategoryScreen() {
         initialTitle: item.title,
         initialCover: item.coverUrl,
         initialLinks: item.linkedSources,
+        chosenSources: source === 'all' ? undefined : [source],
       });
     },
-    [navigation]
+    [navigation, source]
   );
 
   const title = category?.label ?? COMIC_TYPES.find((t) => t.id === type)?.label ?? 'ทุกประเภท';

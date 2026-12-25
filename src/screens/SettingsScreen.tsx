@@ -8,9 +8,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { showTitleAgain, useHiddenTitles } from '../components/useHiddenTitles';
 import {
-  applySyncHidden,
+  applySyncAll,
   applyVisibleSources,
-  useSyncHidden,
+  useSyncAll,
   useVisibleSources,
 } from '../components/useVisibleSources';
 import {
@@ -19,7 +19,7 @@ import {
   setPerformanceMode,
 } from '../services/performanceMode';
 import { ALL_SOURCE_IDS, SOURCES, type SourceId } from '../services/sources';
-import { saveSyncHiddenSources, saveVisibleSources } from '../services/storage';
+import { saveSyncAll, saveVisibleSources } from '../services/storage';
 import type { RootStackParamList } from '../navigation/types';
 
 const PICTURE_MODES = [
@@ -90,7 +90,7 @@ export function SettingsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const hiddenTitles = useHiddenTitles();
   const saved = useVisibleSources();
-  const syncHidden = useSyncHidden() ?? false;
+  const syncAll = useSyncAll() ?? true;
   const [draft, setDraft] = useState<SourceId[] | null>(null);
   const visible = draft ?? saved ?? [];
 
@@ -111,9 +111,9 @@ export function SettingsScreen() {
   const toggle = (id: SourceId) =>
     change(ALL_SOURCE_IDS.filter((s) => (s === id ? !visible.includes(s) : visible.includes(s))));
 
-  const toggleSyncHidden = () => {
-    applySyncHidden(!syncHidden);
-    void saveSyncHiddenSources(!syncHidden);
+  const toggleSyncAll = () => {
+    applySyncAll(!syncAll);
+    void saveSyncAll(!syncAll);
   };
 
   return (
@@ -182,23 +182,23 @@ export function SettingsScreen() {
 
         <View style={[styles.card, styles.syncCard]}>
           <Pressable
-            onPress={toggleSyncHidden}
+            onPress={toggleSyncAll}
             accessibilityRole="switch"
-            accessibilityLabel="ซิงค์ตอนกับเว็บที่ปิดไว้"
-            accessibilityState={{ checked: syncHidden }}
+            accessibilityLabel="ซิงค์ตอนกับเว็บที่ไม่ได้เลือก"
+            accessibilityState={{ checked: syncAll }}
             style={({ pressed }) => [styles.row, pressed && styles.pressed]}
           >
             <View style={styles.modeText}>
-              <Text style={styles.modeName}>ซิงค์ตอนกับเว็บที่ปิดไว้</Text>
+              <Text style={styles.modeName}>ซิงค์ตอนกับเว็บที่ไม่ได้เลือก</Text>
               <Text style={styles.modeDetail}>
-                {syncHidden
-                  ? 'เปิดเรื่องแล้วยังเห็นตอนจากทุกเว็บ และบุ๊กมาร์กยังเช็กตอนใหม่จากทุกเว็บ'
-                  : 'เปิดเรื่องแล้วเห็นตอนจากเว็บที่เปิดไว้เท่านั้น โหลดน้อยกว่า'}
+                {syncAll
+                  ? 'เลือกดูแค่บางเว็บอยู่ พอกดเข้าการ์ดก็ยังเห็นตอนจากทุกเว็บ'
+                  : 'กดเข้าการ์ดแล้วเห็นตอนเฉพาะเว็บที่เลือกดูอยู่ โหลดน้อยกว่า'}
               </Text>
             </View>
             <View pointerEvents="none">
               <Switch
-                value={syncHidden}
+                value={syncAll}
                 thumbColor={COLORS.text}
                 trackColor={{ false: COLORS.border, true: COLORS.accentDark }}
               />

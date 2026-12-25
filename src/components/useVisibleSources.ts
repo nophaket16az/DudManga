@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { syncSourcesFrom, type SourceId } from '../services/sources';
-import { getSyncHiddenSources, getVisibleSources } from '../services/storage';
+import { getSyncAll, getVisibleSources } from '../services/storage';
 
 let visibleSources: SourceId[] | null = null;
-let syncHidden: boolean | null = null;
+let syncAll: boolean | null = null;
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -12,10 +12,10 @@ function notify(): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  if (!visibleSources || syncHidden === null) {
-    void Promise.all([getVisibleSources(), getSyncHiddenSources()]).then(([visible, sync]) => {
+  if (!visibleSources || syncAll === null) {
+    void Promise.all([getVisibleSources(), getSyncAll()]).then(([visible, sync]) => {
       visibleSources ??= visible;
-      syncHidden ??= sync;
+      syncAll ??= sync;
       notify();
     });
   }
@@ -29,9 +29,9 @@ export function applyVisibleSources(visible: SourceId[]): void {
   notify();
 }
 
-/** Tells every open screen whether hidden sites are synced. Saving it is up to the caller. */
-export function applySyncHidden(on: boolean): void {
-  syncHidden = on;
+/** Tells every open screen whether titles sync with every site. Saving it is up to the caller. */
+export function applySyncAll(on: boolean): void {
+  syncAll = on;
   notify();
 }
 
@@ -40,14 +40,14 @@ export function useVisibleSources(): SourceId[] | null {
   return useSyncExternalStore(subscribe, () => visibleSources);
 }
 
-/** Whether chapters still come from hidden sites, or null until the saved choice has been read. */
-export function useSyncHidden(): boolean | null {
-  return useSyncExternalStore(subscribe, () => syncHidden);
+/** Whether titles sync with every site, or null until the saved choice has been read. */
+export function useSyncAll(): boolean | null {
+  return useSyncExternalStore(subscribe, () => syncAll);
 }
 
-/** The sites that chapters come from, or null until the saved choice has been read. */
-export function useSyncSources(): readonly SourceId[] | null {
+/** The sites that chapters come from, or null until the saved choices have been read. */
+export function useSyncSources(chosen?: readonly SourceId[]): readonly SourceId[] | null {
   const visible = useVisibleSources();
-  const sync = useSyncHidden();
-  return visible && sync !== null ? syncSourcesFrom(visible, sync) : null;
+  const sync = useSyncAll();
+  return visible && sync !== null ? syncSourcesFrom(visible, sync, chosen) : null;
 }

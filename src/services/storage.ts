@@ -13,6 +13,7 @@ import {
   ALL_SOURCE_IDS,
   homeSourceFor,
   readMergedSources,
+  readSyncAll,
   syncSourcesFrom,
   visibleSourcesFrom,
   type SourceFilter,
@@ -36,7 +37,7 @@ const KEYS = {
   homeSource: '@gomanga/home_source',
   mergedSources: '@gomanga/merged_sources',
   hiddenSources: '@gomanga/hidden_sources',
-  syncHiddenSources: '@gomanga/sync_hidden_sources',
+  syncAllSources: '@gomanga/sync_hidden_sources',
   hiddenTitles: '@gomanga/hidden_titles',
 } as const;
 
@@ -146,19 +147,19 @@ export async function saveVisibleSources(visible: readonly SourceId[]): Promise<
   );
 }
 
-/** Whether chapters still come from the sites that are not shown. Off unless switched on. */
-export async function getSyncHiddenSources(): Promise<boolean> {
-  return (await readJson<unknown>(KEYS.syncHiddenSources, false)) === true;
+/** Whether titles sync with every site, also with those that are not chosen. */
+export async function getSyncAll(): Promise<boolean> {
+  return readSyncAll(await readJson<unknown>(KEYS.syncAllSources, null));
 }
 
-export async function saveSyncHiddenSources(on: boolean): Promise<void> {
-  await writeJson(KEYS.syncHiddenSources, on);
+export async function saveSyncAll(on: boolean): Promise<void> {
+  await writeJson(KEYS.syncAllSources, on);
 }
 
-/** The sites to look for chapters on. */
-export async function getSyncSources(): Promise<readonly SourceId[]> {
-  const [visible, syncHidden] = await Promise.all([getVisibleSources(), getSyncHiddenSources()]);
-  return syncSourcesFrom(visible, syncHidden);
+/** The sites to look for chapters on. `chosen` are the ones picked where the title was opened. */
+export async function getSyncSources(chosen?: readonly SourceId[]): Promise<readonly SourceId[]> {
+  const [visible, syncAll] = await Promise.all([getVisibleSources(), getSyncAll()]);
+  return syncSourcesFrom(visible, syncAll, chosen);
 }
 
 export async function getHiddenTitles(): Promise<HiddenTitle[]> {

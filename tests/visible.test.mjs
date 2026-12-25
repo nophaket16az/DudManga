@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { SOURCES, homeSourceFor, readMergedSources, syncSourcesFrom, visibleSourcesFrom } = require('../.tmp-test/sources.js');
+const { SOURCES, homeSourceFor, readMergedSources, readSyncAll, syncSourcesFrom, visibleSourcesFrom } = require('../.tmp-test/sources.js');
 const { visibleLinks } = require('../.tmp-test/seriesMatcher.js');
 const { chapterPagesFor } = require('../.tmp-test/bookmarkUpdates.js');
 const { getCategoryById, sourcesForCategory } = require('../.tmp-test/categories.js');
@@ -67,10 +67,20 @@ test('bookmark checks skip hidden sites but always look at the page that was boo
   ]);
 });
 
-test('chapters come from hidden sites too only when that is switched on', () => {
-  assert.deepEqual(syncSourcesFrom(['sodsai'], true), all);
-  assert.deepEqual(syncSourcesFrom(['sodsai'], false), ['sodsai']);
-  assert.deepEqual(syncSourcesFrom(['sodsai'], 'broken'), ['sodsai']);
+test('a title takes chapters from every site, or only from the chosen ones when syncing is off', () => {
+  const visible = ['gomanga', 'sodsai'];
+  assert.deepEqual(syncSourcesFrom(visible, true, ['sodsai']), all);
+  assert.deepEqual(syncSourcesFrom(visible, false, ['sodsai']), ['sodsai']);
+});
+
+test('without syncing, a title opened where no site was chosen uses the visible sites', () => {
+  assert.deepEqual(syncSourcesFrom(['gomanga', 'sodsai'], false), ['gomanga', 'sodsai']);
+});
+
+test('syncing with every site is on until it is switched off', () => {
+  assert.equal(readSyncAll(null), true);
+  assert.equal(readSyncAll('broken'), true);
+  assert.equal(readSyncAll(false), false);
 });
 
 test('categories only offer visible sites', () => {

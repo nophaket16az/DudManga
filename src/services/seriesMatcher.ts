@@ -322,7 +322,7 @@ function latestNumber(label: string | undefined): number {
 }
 
 /** Whether a site has both titles, with a different number of chapters. */
-function areDifferentPages(a: MangaCardItem, b: MangaCardItem): boolean {
+export function areDifferentPages(a: MangaCardItem, b: MangaCardItem): boolean {
   return (a.linkedSources ?? []).some((linkA) =>
     (b.linkedSources ?? []).some(
       (linkB) =>
@@ -333,7 +333,7 @@ function areDifferentPages(a: MangaCardItem, b: MangaCardItem): boolean {
   );
 }
 
-function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaCardItem {
+export function mergeTwoCards(existing: MangaCardItem, incoming: MangaCardItem): MangaCardItem {
   const incomingLinks: LinkedSeriesRef[] =
     incoming.linkedSources && incoming.linkedSources.length > 0
       ? incoming.linkedSources

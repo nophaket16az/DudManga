@@ -150,6 +150,7 @@ export function MangaDetailScreen() {
     initialTitle,
     initialCover,
     initialLinks,
+    chosenSources,
   } = route.params;
 
   const [detail, setDetail] = useState<MangaDetail | null>(null);
@@ -157,7 +158,7 @@ export function MangaDetailScreen() {
   const [canonicalKey, setCanonicalKey] = useState<string>('');
   // Every known link is kept and saved; only the ones to synced sites are shown and loaded.
   const [linkedSources, setLinkedSources] = useState<LinkedSeriesRef[]>(initialLinks ?? []);
-  const syncSources = useSyncSources() ?? ALL_SOURCE_IDS;
+  const syncSources = useSyncSources(chosenSources) ?? ALL_SOURCE_IDS;
   const [sourceDetails, setSourceDetails] = useState<Record<string, MangaDetail>>({});
   const [selectedSourceFilter, setSelectedSourceFilter] = useState<'all' | SourceId>('all');
   const [syncing, setSyncing] = useState(false);
@@ -245,7 +246,7 @@ export function MangaDetailScreen() {
       // Sync chapters across the other websites in the background without blocking UI.
       setSyncing(true);
       try {
-        const sources = await getSyncSources();
+        const sources = await getSyncSources(chosenSources);
         const [saved, discovered] = await Promise.all([
           getLinkedSeries(cKey),
           findLinkedSourcesForSeries(
@@ -279,7 +280,7 @@ export function MangaDetailScreen() {
       setError(err instanceof Error ? err.message : 'โหลดข้อมูลเรื่องไม่สำเร็จ');
       setLoading(false);
     }
-  }, [paramSeriesUrl, resolveFromChapterUrl, initialLinks, hydrateExtraDetails]);
+  }, [paramSeriesUrl, resolveFromChapterUrl, initialLinks, chosenSources, hydrateExtraDetails]);
 
   useEffect(() => {
     void loadDetail();
@@ -636,12 +637,12 @@ export function MangaDetailScreen() {
                 <ActivityIndicator size="small" color={COLORS.accent} />
                 <Text style={styles.syncingText}>กำลังซิงค์ตอน...</Text>
               </View>
-            ) : (
+            ) : syncSources.some((id) => id !== detail.sourceId) ? (
               <Pressable onPress={openLinkModal} style={styles.addLinkBtn}>
                 <Ionicons name="link" size={13} color={COLORS.accent} />
                 <Text style={styles.addLinkText}>เชื่อมเว็บเพิ่ม</Text>
               </Pressable>
-            )}
+            ) : null}
           </View>
 
           <ScrollView
