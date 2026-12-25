@@ -1,4 +1,4 @@
-import { SOURCES, getSourceById, type SourceId } from './sources';
+import { ALL_SOURCE_IDS, getSourceById, type SourceId } from './sources';
 
 export type ComicType = 'manga' | 'manhwa' | 'manhua';
 
@@ -80,8 +80,11 @@ export function getCategoryById(id?: string): Category | undefined {
   return CATEGORIES.find((c) => c.id === id);
 }
 
-export function sourcesForCategory(cat: Category | undefined): SourceId[] {
-  return SOURCES.map((s) => s.id).filter((id) => !cat || cat.genres[id] !== undefined);
+export function sourcesForCategory(
+  cat: Category | undefined,
+  visible: readonly SourceId[] = ALL_SOURCE_IDS
+): SourceId[] {
+  return visible.filter((id) => !cat || cat.genres[id] !== undefined);
 }
 
 export interface CatalogQuery {

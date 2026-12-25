@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
   Pressable,
@@ -14,7 +14,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { searchAllSources } from '../services/gomanga';
-import { SOURCES, type SourceFilter } from '../services/sources';
+import { getSourceById, type SourceFilter, type SourceId } from '../services/sources';
 import {
   addRecentSearch,
   clearRecentSearches,
@@ -23,7 +23,8 @@ import {
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
-import { useCardMarks } from '../components/useCardMarks';
+import { hideCard, useCardMarks } from '../components/useCardMarks';
+import { useVisibleSources } from '../components/useVisibleSources';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -33,7 +34,14 @@ export function SearchScreen() {
 
   const [input, setInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
-  const [selectedSource, setSelectedSource] = useState<SourceFilter>('all');
+  const visibleSources = useVisibleSources();
+  const [chosenSource, setChosenSource] = useState<SourceFilter>('all');
+  // The chosen site can be hidden in the settings afterwards.
+  const selectedSource = visibleSources?.find((id) => id === chosenSource) ?? 'all';
+  const sources = useMemo(
+    () => (selectedSource === 'all' ? visibleSources : [selectedSource]),
+    [selectedSource, visibleSources]
+  );
   const [mangaOnly, setMangaOnly] = useState(false);
 
   const [items, setItems] = useState<MangaCardItem[]>([]);
@@ -52,9 +60,9 @@ export function SearchScreen() {
   }, []);
 
   const executeSearch = useCallback(
-    async (rawQuery: string, srcFilter: SourceFilter, onlyManga: boolean) => {
+    async (rawQuery: string, sites: SourceId[] | null, onlyManga: boolean) => {
       const query = rawQuery.trim();
-      if (!query) return;
+      if (!query || !sites) return;
 
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -67,7 +75,7 @@ export function SearchScreen() {
       void addRecentSearch(query).then(setRecentSearches);
 
       try {
-        const results = await searchAllSources(query, srcFilter, onlyManga, controller.signal);
+        const results = await searchAllSources(query, sites, onlyManga, controller.signal);
         if (controller.signal.aborted) return;
         setItems(results);
       } catch (err) {
@@ -84,14 +92,14 @@ export function SearchScreen() {
 
   useEffect(() => {
     if (activeQuery) {
-      void executeSearch(activeQuery, selectedSource, mangaOnly);
+      void executeSearch(activeQuery, sources, mangaOnly);
     }
-  }, [selectedSource, mangaOnly, activeQuery, executeSearch]);
+  }, [sources, mangaOnly, activeQuery, executeSearch]);
 
   // A new query is searched by the effect above; the same one again has to be asked for.
   const submitQuery = (rawQuery: string) => {
     const query = rawQuery.trim();
-    if (query && query === activeQuery) void executeSearch(query, selectedSource, mangaOnly);
+    if (query && query === activeQuery) void executeSearch(query, sources, mangaOnly);
     else if (query) setActiveQuery(query);
   };
 
@@ -162,50 +170,52 @@ export function SearchScreen() {
           ) : null}
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.sourceBar}
-        >
-          <Pressable
-            onPress={() => setSelectedSource('all')}
-            style={[
-              styles.sourceChip,
-              selectedSource === 'all' && styles.sourceChipActive,
-            ]}
+        {visibleSources && visibleSources.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.sourceBar}
           >
-            <Text
+            <Pressable
+              onPress={() => setChosenSource('all')}
               style={[
-                styles.sourceChipText,
-                selectedSource === 'all' && styles.sourceChipTextActive,
+                styles.sourceChip,
+                selectedSource === 'all' && styles.sourceChipActive,
               ]}
             >
-              {`รวม ${SOURCES.length} เว็บ`}
-            </Text>
-          </Pressable>
-          {SOURCES.map((src) => {
-            const active = selectedSource === src.id;
-            return (
-              <Pressable
-                key={src.id}
-                onPress={() => setSelectedSource(src.id)}
+              <Text
                 style={[
-                  styles.sourceChip,
-                  active && { backgroundColor: src.badgeColor, borderColor: src.badgeColor },
+                  styles.sourceChipText,
+                  selectedSource === 'all' && styles.sourceChipTextActive,
                 ]}
               >
-                <Text
+                {`รวม ${visibleSources.length} เว็บ`}
+              </Text>
+            </Pressable>
+            {visibleSources.map(getSourceById).map((src) => {
+              const active = selectedSource === src.id;
+              return (
+                <Pressable
+                  key={src.id}
+                  onPress={() => setChosenSource(src.id)}
                   style={[
-                    styles.sourceChipText,
-                    active && styles.sourceChipTextActive,
+                    styles.sourceChip,
+                    active && { backgroundColor: src.badgeColor, borderColor: src.badgeColor },
                   ]}
                 >
-                  {src.shortName}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    style={[
+                      styles.sourceChipText,
+                      active && styles.sourceChipTextActive,
+                    ]}
+                  >
+                    {src.shortName}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
       {showIdleState ? (
@@ -238,7 +248,11 @@ export function SearchScreen() {
 
           <EmptyView
             icon="search-outline"
-            title={`ค้นหาพร้อมกันทั้ง ${SOURCES.length} เว็บ`}
+            title={
+              visibleSources && visibleSources.length > 1
+                ? `ค้นหาพร้อมกันทั้ง ${visibleSources.length} เว็บ`
+                : 'ค้นหาการ์ตูน'
+            }
             subtitle="ลองพิมพ์ Kagurabachi, One Punch, Blue Lock หรือคำภาษาไทย — เรื่องเดียวกันจะถูกรวมให้อัตโนมัติ"
           />
         </View>
@@ -247,25 +261,29 @@ export function SearchScreen() {
       ) : error && items.length === 0 ? (
         <ErrorView
           message={error}
-          onRetry={() => void executeSearch(activeQuery, selectedSource, mangaOnly)}
+          onRetry={() => void executeSearch(activeQuery, sources, mangaOnly)}
         />
       ) : (
         <CardGrid
           items={cards}
           onPressItem={handlePressCard}
+          onLongPressItem={hideCard}
           ListHeaderComponent={
             items.length > 0 ? (
               <Text style={styles.resultMeta}>
-                ผลการค้นหา &quot;{activeQuery}&quot; ({items.length} เรื่อง)
+                ผลการค้นหา &quot;{activeQuery}&quot; ({cards.length} เรื่อง
+                {cards.length < items.length ? ` • ซ่อนไว้ ${items.length - cards.length}` : ''})
               </Text>
             ) : undefined
           }
           ListEmptyComponent={
             <EmptyView
               icon="sad-outline"
-              title="ไม่พบเรื่องที่ตรงกัน"
+              title={items.length > 0 ? 'เรื่องที่พบถูกซ่อนไว้' : 'ไม่พบเรื่องที่ตรงกัน'}
               subtitle={
-                mangaOnly
+                items.length > 0
+                  ? 'เรื่องนี้อยู่ในแบล็กลิสต์ เลิกซ่อนได้ในหน้าตั้งค่า'
+                  : mangaOnly
                   ? `ไม่มีผลลัพธ์มังงะสำหรับ "${activeQuery}" ลองสลับเป็น "ทั้งหมด"`
                   : `ไม่มีผลลัพธ์สำหรับ "${activeQuery}" ลองใช้คำค้นที่สั้นลง`
               }

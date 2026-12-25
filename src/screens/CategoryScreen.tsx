@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -25,7 +25,8 @@ import { getSourceById, type SourceFilter } from '../services/sources';
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
-import { useCardMarks } from '../components/useCardMarks';
+import { hideCard, useCardMarks } from '../components/useCardMarks';
+import { useVisibleSources } from '../components/useVisibleSources';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 
 type LoadMode = 'initial' | 'refresh' | 'more';
@@ -60,6 +61,11 @@ export function CategoryScreen() {
 
   const [type, setType] = useState<ComicType | undefined>(params.type);
   const [source, setSource] = useState<SourceFilter>('all');
+  const visibleSources = useVisibleSources();
+  const categorySources = useMemo(
+    () => visibleSources && sourcesForCategory(category, visibleSources),
+    [category, visibleSources]
+  );
   const [items, setItems] = useState<MangaCardItem[]>([]);
   const cards = useCardMarks(items);
   const [page, setPage] = useState(1);
@@ -74,6 +80,7 @@ export function CategoryScreen() {
 
   const load = useCallback(
     async (targetPage: number, mode: LoadMode) => {
+      if (!categorySources) return;
       requestRef.current?.abort();
       const request = new AbortController();
       requestRef.current = request;
@@ -84,7 +91,12 @@ export function CategoryScreen() {
         setItems(appendSeriesCards(previous, loaded));
       try {
         const result = await fetchCategoryCatalog(
-          { category, type, source, page: targetPage },
+          {
+            category,
+            type,
+            sources: source === 'all' ? categorySources : [source],
+            page: targetPage,
+          },
           request.signal,
           // A refresh keeps the current list until everything has arrived, so it never shrinks.
           mode === 'refresh'
@@ -105,7 +117,7 @@ export function CategoryScreen() {
       }
       setLoading(null);
     },
-    [category, type, source]
+    [category, type, source, categorySources]
   );
 
   useEffect(() => {
@@ -160,25 +172,27 @@ export function CategoryScreen() {
             />
           ))}
         </ScrollView>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          <Chip label="ทุกเว็บ" active={source === 'all'} onPress={() => setSource('all')} />
-          {sourcesForCategory(category).map((id) => {
-            const src = getSourceById(id);
-            return (
-              <Chip
-                key={id}
-                label={src.shortName}
-                color={src.badgeColor}
-                active={source === id}
-                onPress={() => setSource(id)}
-              />
-            );
-          })}
-        </ScrollView>
+        {categorySources && categorySources.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+          >
+            <Chip label="ทุกเว็บ" active={source === 'all'} onPress={() => setSource('all')} />
+            {categorySources.map((id) => {
+              const src = getSourceById(id);
+              return (
+                <Chip
+                  key={id}
+                  label={src.shortName}
+                  color={src.badgeColor}
+                  active={source === id}
+                  onPress={() => setSource(id)}
+                />
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
       {loading === 'initial' ? (
@@ -189,6 +203,7 @@ export function CategoryScreen() {
         <CardGrid
           items={cards}
           onPressItem={handlePressCard}
+          onLongPressItem={hideCard}
           bottomInset={insets.bottom}
           refreshControl={
             <RefreshControl

@@ -125,6 +125,16 @@ export interface BookmarkItem {
   checkedAt?: number;
 }
 
+/** A title on the reader's blacklist. */
+export interface HiddenTitle {
+  canonicalKey?: string;
+  seriesUrl: string;
+  title: string;
+  coverUrl: string;
+  linkedSources?: LinkedSeriesRef[];
+  hiddenAt: number;
+}
+
 export interface HistoryItem {
   seriesKey: string;
   canonicalKey?: string;

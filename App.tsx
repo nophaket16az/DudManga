@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from './src/theme';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { TitleDialog } from './src/components/TitleDialog';
 import type { MainTabParamList, RootStackParamList } from './src/navigation/types';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { CategoriesScreen } from './src/screens/CategoriesScreen';
@@ -20,6 +21,7 @@ import { SearchScreen } from './src/screens/SearchScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { MangaDetailScreen } from './src/screens/MangaDetailScreen';
 import { ReaderScreen } from './src/screens/ReaderScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
 import { useHomeScreenWidget } from './src/widget/useHomeScreenWidget';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -113,6 +115,7 @@ export default function App() {
             }}
           >
             <Stack.Screen name="MainTabs" component={MainTabs} />
+            <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen name="Category" component={CategoryScreen} />
             <Stack.Screen name="MangaDetail" component={MangaDetailScreen} />
             <Stack.Screen
@@ -122,6 +125,7 @@ export default function App() {
             />
           </Stack.Navigator>
         </NavigationContainer>
+        <TitleDialog />
       </SafeAreaProvider>
     </ErrorBoundary>
   );

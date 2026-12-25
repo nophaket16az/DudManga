@@ -35,19 +35,22 @@ import {
   searchAllSources,
 } from '../services/gomanga';
 import { findLatestChapter } from '../services/bookmarkUpdates';
+import { isTitleHidden } from '../services/hiddenTitles';
 import {
   buildCanonicalSeriesKey,
   combineLinks,
   extractSearchQueryFromTitle,
   mergeChaptersAcrossSources,
+  visibleLinks,
 } from '../services/seriesMatcher';
-import { getSourceById, SOURCES, type SourceId } from '../services/sources';
+import { ALL_SOURCE_IDS, getSourceById, type SourceId } from '../services/sources';
 import {
   addManualLinkToSeries,
   getHistory,
   getLinkedSeries,
   getReadChapterKeys,
   getReadChapters,
+  getVisibleSources,
   isBookmarked,
   isChapterMarkedRead,
   removeLinkFromSeries,
@@ -63,6 +66,9 @@ import type {
 } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { ErrorView, LoadingView } from '../components/StateView';
+import { confirmRemoveBookmark } from '../components/confirmRemoveBookmark';
+import { confirmHideTitle, showTitleAgain, useHiddenTitles } from '../components/useHiddenTitles';
+import { useVisibleSources } from '../components/useVisibleSources';
 
 type DetailRouteProp = RouteProp<RootStackParamList, 'MangaDetail'>;
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -149,7 +155,9 @@ export function MangaDetailScreen() {
   const [detail, setDetail] = useState<MangaDetail | null>(null);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(paramSeriesUrl ?? null);
   const [canonicalKey, setCanonicalKey] = useState<string>('');
+  // Every known link is kept and saved; only the ones to visible sites are shown and loaded.
   const [linkedSources, setLinkedSources] = useState<LinkedSeriesRef[]>(initialLinks ?? []);
+  const visibleSources = useVisibleSources() ?? ALL_SOURCE_IDS;
   const [sourceDetails, setSourceDetails] = useState<Record<string, MangaDetail>>({});
   const [selectedSourceFilter, setSelectedSourceFilter] = useState<'all' | SourceId>('all');
   const [syncing, setSyncing] = useState(false);
@@ -237,13 +245,15 @@ export function MangaDetailScreen() {
       // Sync chapters across the other websites in the background without blocking UI.
       setSyncing(true);
       try {
+        const visible = await getVisibleSources();
         const [saved, discovered] = await Promise.all([
           getLinkedSeries(cKey),
           findLinkedSourcesForSeries(
             primary.title,
             primary.sourceId,
             targetUrl,
-            primary.altTitles
+            primary.altTitles,
+            visible
           ),
         ]);
 
@@ -259,7 +269,9 @@ export function MangaDetailScreen() {
         );
         setLinkedSources(mergedLinks);
         await saveLinkedSeries(cKey, primary.title, mergedLinks, saved.removedUrls);
-        await hydrateExtraDetails(primary, mergedLinks, { [primary.sourceId]: primary });
+        await hydrateExtraDetails(primary, visibleLinks(mergedLinks, visible, primary.sourceId), {
+          [primary.sourceId]: primary,
+        });
       } finally {
         setSyncing(false);
       }
@@ -306,9 +318,33 @@ export function MangaDetailScreen() {
     }, [resolvedUrl, canonicalKey, detail?.title, linkedSources])
   );
 
+  const hiddenTitles = useHiddenTitles();
+  const titleRef = useMemo(
+    () =>
+      detail && resolvedUrl
+        ? {
+            canonicalKey: canonicalKey || undefined,
+            seriesUrl: resolvedUrl,
+            title: detail.title,
+            coverUrl: detail.coverUrl || initialCover || '',
+            linkedSources,
+          }
+        : null,
+    [detail, resolvedUrl, canonicalKey, initialCover, linkedSources]
+  );
+  const hidden = useMemo(
+    () => titleRef !== null && isTitleHidden(hiddenTitles, titleRef),
+    [hiddenTitles, titleRef]
+  );
+
+  const shownLinks = useMemo(
+    () => visibleLinks(linkedSources, visibleSources, detail?.sourceId),
+    [linkedSources, visibleSources, detail?.sourceId]
+  );
+
   const syncedChapters = useMemo<SyncedChapter[]>(() => {
     if (!detail) return [];
-    const entries = linkedSources
+    const entries = shownLinks
       .map((l) => {
         const d = sourceDetails[l.sourceId];
         return d ? { sourceId: l.sourceId, seriesUrl: l.seriesUrl, detail: d } : null;
@@ -324,7 +360,7 @@ export function MangaDetailScreen() {
       });
     }
     return mergeChaptersAcrossSources(entries);
-  }, [detail, linkedSources, sourceDetails, resolvedUrl]);
+  }, [detail, shownLinks, sourceDetails, resolvedUrl]);
 
   const filteredChapters = useMemo(() => {
     let base =
@@ -407,7 +443,7 @@ export function MangaDetailScreen() {
     if (!trimmed) return;
     setLinkSearching(true);
     try {
-      const results = await searchAllSources(trimmed, 'all', false);
+      const results = await searchAllSources(trimmed, visibleSources, false);
       // This page itself stands for its own site.
       setLinkResults(results.flatMap(toLinks).filter((l) => l.sourceId !== detail?.sourceId));
     } finally {
@@ -424,7 +460,11 @@ export function MangaDetailScreen() {
     try {
       // The site may have been linked to another title until now, so its chapters are loaded again.
       const { [ref.sourceId]: _replaced, ...otherDetails } = sourceDetails;
-      await hydrateExtraDetails(detail, nextLinks, otherDetails);
+      await hydrateExtraDetails(
+        detail,
+        visibleLinks(nextLinks, visibleSources, detail.sourceId),
+        otherDetails
+      );
     } finally {
       setSyncing(false);
     }
@@ -561,7 +601,17 @@ export function MangaDetailScreen() {
           ) : null}
 
           <Pressable
-            onPress={() => void handleToggleBookmark()}
+            onPress={() => {
+              if (bookmarked) {
+                confirmRemoveBookmark(
+                  { title: detail.title, coverUrl: cover },
+                  () => void handleToggleBookmark()
+                );
+              } else {
+                void handleToggleBookmark();
+              }
+            }}
+            accessibilityLabel={bookmarked ? 'เอาบุ๊กมาร์กออก' : 'บุ๊กมาร์ก'}
             style={({ pressed }) => [
               styles.iconBtn,
               bookmarked && styles.iconBtnActive,
@@ -579,7 +629,7 @@ export function MangaDetailScreen() {
         <View style={styles.syncSection}>
           <View style={styles.syncHeaderRow}>
             <Text style={styles.syncTitle}>
-              แหล่งที่เชื่อมไว้ ({linkedSources.length || 1} เว็บ)
+              แหล่งที่เชื่อมไว้ ({shownLinks.length || 1} เว็บ)
             </Text>
             {syncing ? (
               <View style={styles.syncingIndicator}>
@@ -616,7 +666,7 @@ export function MangaDetailScreen() {
               </Text>
             </Pressable>
 
-            {linkedSources.map((link) => {
+            {shownLinks.map((link) => {
               const cfg = getSourceById(link.sourceId);
               const count = sourceDetails[link.sourceId]?.chapters.length;
               const active = selectedSourceFilter === link.sourceId;
@@ -748,7 +798,22 @@ export function MangaDetailScreen() {
         <Text style={styles.topBarTitle} numberOfLines={1}>
           {detail?.title || initialTitle || 'รายละเอียดเรื่อง'}
         </Text>
-        <View style={styles.backBtn} />
+        {titleRef ? (
+          <Pressable
+            onPress={() => (hidden ? showTitleAgain(titleRef) : confirmHideTitle(titleRef))}
+            style={styles.backBtn}
+            hitSlop={8}
+            accessibilityLabel={hidden ? 'เลิกซ่อนเรื่องนี้' : 'ซ่อนเรื่องนี้'}
+          >
+            <Ionicons
+              name={hidden ? 'eye-off' : 'eye-off-outline'}
+              size={21}
+              color={hidden ? COLORS.danger : COLORS.textSecondary}
+            />
+          </Pressable>
+        ) : (
+          <View style={styles.backBtn} />
+        )}
       </View>
 
       {loading ? (
@@ -812,7 +877,7 @@ export function MangaDetailScreen() {
                 <TextInput
                   value={linkQuery}
                   onChangeText={setLinkQuery}
-                  placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${SOURCES.length} เว็บ...`}
+                  placeholder={`พิมพ์ชื่อเรื่องเพื่อค้นหาใน ${visibleSources.length} เว็บ...`}
                   placeholderTextColor={COLORS.textMuted}
                   style={styles.modalInput}
                   returnKeyType="search"

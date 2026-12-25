@@ -4,11 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { COLORS, getTypeBadgeColor } from '../theme';
-import { CATEGORIES, COMIC_TYPES } from '../services/categories';
+import { useVisibleSources } from '../components/useVisibleSources';
+import { CATEGORIES, COMIC_TYPES, sourcesForCategory } from '../services/categories';
 import type { RootStackParamList } from '../navigation/types';
 
 export function CategoriesScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const visibleSources = useVisibleSources() ?? undefined;
+  const categories = CATEGORIES.filter((c) => sourcesForCategory(c, visibleSources).length > 0);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -33,7 +36,7 @@ export function CategoriesScreen() {
 
         <Text style={styles.sectionTitle}>ตามแนวเรื่อง</Text>
         <View style={styles.grid}>
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <Pressable
               key={cat.id}
               onPress={() => navigation.navigate('Category', { categoryId: cat.id })}

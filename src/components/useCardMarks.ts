@@ -5,12 +5,19 @@ import {
   markBookmarkedCards,
   markReadCards,
 } from '../services/bookmarkUpdates';
+import { withoutHiddenCards } from '../services/hiddenTitles';
 import { getBookmarks, getReadChapterKeys } from '../services/storage';
 import type { BookmarkItem, MangaCardItem } from '../services/types';
+import { confirmHideTitle, useHiddenTitles } from './useHiddenTitles';
+
+/** For a long press on a card. */
+export function hideCard(item: MangaCardItem): void {
+  confirmHideTitle({ ...item, seriesUrl: item.url });
+}
 
 /**
- * Greys out the cards that have been read and labels the bookmarked ones, and looks again when the
- * reader returns to the screen.
+ * Leaves out the hidden titles, greys out the cards that have been read and labels the bookmarked
+ * ones. Looks again when the reader returns to the screen.
  */
 export function useCardMarks(items: MangaCardItem[]): MangaCardItem[] {
   const [highestRead, setHighestRead] = useState<ReadonlyMap<string, number>>(new Map());
@@ -30,8 +37,11 @@ export function useCardMarks(items: MangaCardItem[]): MangaCardItem[] {
     }, [])
   );
 
+  const hidden = useHiddenTitles();
+  const shown = useMemo(() => withoutHiddenCards(items, hidden), [items, hidden]);
+
   return useMemo(
-    () => markBookmarkedCards(markReadCards(items, highestRead), bookmarks),
-    [items, highestRead, bookmarks]
+    () => markBookmarkedCards(markReadCards(shown, highestRead), bookmarks),
+    [shown, highestRead, bookmarks]
   );
 }

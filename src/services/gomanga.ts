@@ -13,7 +13,7 @@ import {
   mergeChaptersAcrossSources,
   mergeSeriesCardsAcrossSources,
 } from './seriesMatcher';
-import { buildCatalogUrl, sourcesForCategory, type CatalogQuery } from './categories';
+import { buildCatalogUrl, type CatalogQuery } from './categories';
 import { createChapterCache } from './chapterCache';
 import { mergePagesAsTheyArrive } from './progressivePages';
 import {
@@ -41,10 +41,9 @@ import {
   searchNano,
 } from './nanomanga';
 import {
+  ALL_SOURCE_IDS,
   detectSourceFromUrl,
   getSourceById,
-  SOURCES,
-  type SourceFilter,
   type SourceId,
 } from './sources';
 import type {
@@ -195,13 +194,12 @@ async function fetchSingMangaFirstPage(url: string, signal?: AbortSignal): Promi
 }
 
 export async function fetchCategoryCatalog(
-  query: CatalogQuery & { source: SourceFilter },
+  { sources, ...query }: CatalogQuery & { sources: readonly SourceId[] },
   signal?: AbortSignal,
   onPartial?: (items: MangaCardItem[]) => void
 ): Promise<PaginatedCards> {
-  if (query.source !== 'all') return fetchCatalogPage(query.source, query, signal);
   return mergePagesAsTheyArrive(
-    sourcesForCategory(query.category).map((id) => fetchCatalogPage(id, query, signal)),
+    sources.map((id) => fetchCatalogPage(id, query, signal)),
     query.page,
     onPartial
   );
@@ -282,18 +280,15 @@ export async function searchSource(
 
 export async function searchAllSources(
   query: string,
-  sourceFilter: SourceFilter = 'all',
+  sources: readonly SourceId[],
   mangaOnly = true,
   signal?: AbortSignal
 ): Promise<MangaCardItem[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const targets: SourceId[] =
-    sourceFilter === 'all' ? SOURCES.map((s) => s.id) : [sourceFilter];
-
   const settled = await Promise.allSettled(
-    targets.map((id) => searchSource(id, trimmed, mangaOnly, signal))
+    sources.map((id) => searchSource(id, trimmed, mangaOnly, signal))
   );
 
   const succeeded: MangaCardItem[][] = [];
@@ -439,7 +434,8 @@ export async function findLinkedSourcesForSeries(
   title: string,
   primarySourceId: SourceId,
   primarySeriesUrl: string,
-  altTitles?: string,
+  altTitles: string | undefined,
+  sources: readonly SourceId[],
   signal?: AbortSignal
 ): Promise<LinkedSeriesRef[]> {
   const query = extractSearchQueryFromTitle(title);
@@ -450,9 +446,9 @@ export async function findLinkedSourcesForSeries(
   };
   if (!query) return [primaryRef];
 
-  const otherSources = SOURCES.filter((s) => s.id !== primarySourceId);
+  const otherSources = sources.filter((id) => id !== primarySourceId);
   const settled = await Promise.allSettled(
-    otherSources.map((src) => searchSource(src.id, query, false, signal))
+    otherSources.map((id) => searchSource(id, query, false, signal))
   );
 
   const links: LinkedSeriesRef[] = [primaryRef];
@@ -497,6 +493,7 @@ export async function fetchSyncedMangaBundle(
     primaryDetail.sourceId,
     primarySeriesUrl,
     primaryDetail.altTitles,
+    ALL_SOURCE_IDS,
     signal
   );
 

@@ -1,6 +1,6 @@
 import { chapterPagesFor, checkBookmarksForUpdates } from './bookmarkUpdates';
 import { fetchChapterLists } from './gomanga';
-import { getAllLinkedSeries, saveBookmarkUpdates } from './storage';
+import { getAllLinkedSeries, getVisibleSources, saveBookmarkUpdates } from './storage';
 import type { BookmarkItem } from './types';
 
 let running: Promise<BookmarkItem[] | null> | null = null;
@@ -16,12 +16,14 @@ export function refreshBookmarks(
 ): Promise<BookmarkItem[] | null> {
   if (running && !options.force) return running;
   const check = (async () => {
-    const linked = await getAllLinkedSeries();
+    const [linked, visible] = await Promise.all([getAllLinkedSeries(), getVisibleSources()]);
     const updates = await checkBookmarksForUpdates(
       bookmarks,
       (b) => {
         const record = linked[b.canonicalKey ?? ''];
-        return fetchChapterLists(chapterPagesFor(b, record?.links ?? [], record?.removedUrls));
+        return fetchChapterLists(
+          chapterPagesFor(b, record?.links ?? [], record?.removedUrls, visible)
+        );
       },
       options
     );

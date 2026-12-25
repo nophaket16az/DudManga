@@ -107,11 +107,30 @@ export const SOURCES: SourceConfig[] = [
 /** Combining fewer sites than this would be the same as opening a single site. */
 export const MIN_MERGED_SOURCES = 2;
 
-/** The saved choice of sites to combine; every site when nothing usable was saved. */
-export function readMergedSources(saved: unknown): SourceId[] {
-  const all = SOURCES.map((s) => s.id);
-  const chosen = Array.isArray(saved) ? all.filter((id) => saved.includes(id)) : [];
-  return chosen.length >= MIN_MERGED_SOURCES ? chosen : all;
+export const ALL_SOURCE_IDS: readonly SourceId[] = SOURCES.map((s) => s.id);
+
+/**
+ * The sites to show, from the saved hidden ones. Hidden sites are what is saved, so that a site
+ * added in a later version is shown. Never empty.
+ */
+export function visibleSourcesFrom(hidden: unknown): SourceId[] {
+  const visible = ALL_SOURCE_IDS.filter((id) => !Array.isArray(hidden) || !hidden.includes(id));
+  return visible.length > 0 ? visible : [...ALL_SOURCE_IDS];
+}
+
+/** The saved choice of sites to combine; every visible site when nothing usable was saved. */
+export function readMergedSources(
+  saved: unknown,
+  visible: readonly SourceId[] = ALL_SOURCE_IDS
+): SourceId[] {
+  const chosen = Array.isArray(saved) ? visible.filter((id) => saved.includes(id)) : [];
+  return chosen.length >= MIN_MERGED_SOURCES ? chosen : [...visible];
+}
+
+/** What the home page opens with: the saved choice, unless its site has been hidden. */
+export function homeSourceFor(saved: unknown, visible: readonly SourceId[]): SourceFilter {
+  if (saved === 'all' && visible.length >= MIN_MERGED_SOURCES) return 'all';
+  return visible.find((id) => id === saved) ?? visible[0];
 }
 
 export const SOURCE_MAP: Record<SourceId, SourceConfig> = {

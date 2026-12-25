@@ -8,9 +8,18 @@ import {
   type BookmarkQuery,
   type BookmarkUpdate,
 } from './bookmarkUpdates';
-import { readMergedSources, SOURCES, type SourceFilter, type SourceId } from './sources';
+import { readHiddenTitles } from './hiddenTitles';
+import {
+  ALL_SOURCE_IDS,
+  homeSourceFor,
+  readMergedSources,
+  visibleSourcesFrom,
+  type SourceFilter,
+  type SourceId,
+} from './sources';
 import type {
   BookmarkItem,
+  HiddenTitle,
   HistoryItem,
   LinkedSeriesRecord,
   LinkedSeriesRef,
@@ -25,6 +34,8 @@ const KEYS = {
   recentSearches: '@gomanga/recent_searches',
   homeSource: '@gomanga/home_source',
   mergedSources: '@gomanga/merged_sources',
+  hiddenSources: '@gomanga/hidden_sources',
+  hiddenTitles: '@gomanga/hidden_titles',
 } as const;
 
 const MAX_HISTORY = 100;
@@ -121,21 +132,39 @@ export async function saveBookmarkUpdates(
   return list;
 }
 
-export async function getHomeSource(): Promise<SourceFilter> {
-  const saved = await readJson<string>(KEYS.homeSource, '');
-  if (saved === 'all') return 'all';
-  return (SOURCES.find((s) => s.id === saved) ?? SOURCES[0]).id;
+/** The sites that the reader wants to see, everywhere in the app. */
+export async function getVisibleSources(): Promise<SourceId[]> {
+  return visibleSourcesFrom(await readJson<unknown>(KEYS.hiddenSources, null));
+}
+
+export async function saveVisibleSources(visible: readonly SourceId[]): Promise<void> {
+  await writeJson(
+    KEYS.hiddenSources,
+    ALL_SOURCE_IDS.filter((id) => !visible.includes(id))
+  );
+}
+
+export async function getHiddenTitles(): Promise<HiddenTitle[]> {
+  return readHiddenTitles(await readJson<unknown>(KEYS.hiddenTitles, null));
+}
+
+export async function saveHiddenTitles(hidden: HiddenTitle[]): Promise<void> {
+  await writeJson(KEYS.hiddenTitles, hidden);
+}
+
+export async function getHomeSource(visible: readonly SourceId[]): Promise<SourceFilter> {
+  return homeSourceFor(await readJson<unknown>(KEYS.homeSource, ''), visible);
 }
 
 export async function saveHomeSource(source: SourceFilter): Promise<void> {
   await writeJson(KEYS.homeSource, source);
 }
 
-export async function getMergedSources(): Promise<SourceId[]> {
-  return readMergedSources(await readJson<unknown>(KEYS.mergedSources, null));
+export async function getMergedSources(visible: readonly SourceId[]): Promise<SourceId[]> {
+  return readMergedSources(await readJson<unknown>(KEYS.mergedSources, null), visible);
 }
 
-export async function saveMergedSources(sources: SourceId[]): Promise<void> {
+export async function saveMergedSources(sources: readonly SourceId[]): Promise<void> {
   await writeJson(KEYS.mergedSources, sources);
 }
 

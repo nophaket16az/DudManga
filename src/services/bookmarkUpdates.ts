@@ -1,5 +1,6 @@
 import { normalizeUrl } from './parser';
-import { buildCanonicalSeriesKey, normalizeChapterNumber } from './seriesMatcher';
+import { buildCanonicalSeriesKey, normalizeChapterNumber, visibleLinks } from './seriesMatcher';
+import { ALL_SOURCE_IDS, type SourceId } from './sources';
 import type { BookmarkItem, ChapterSummary, LinkedSeriesRef, MangaCardItem } from './types';
 
 export type BookmarkSort = 'updated' | 'added';
@@ -171,13 +172,16 @@ export function markReadCards(
 export type BookmarkQuery = NamedTitle & Pick<BookmarkItem, 'seriesUrl'>;
 
 /** Everything a title can be recognised by: its names and its pages. */
-function identitiesOf(item: BookmarkQuery): string[] {
+export function identitiesOf(item: BookmarkQuery): string[] {
   const urls = [item.seriesUrl, ...(item.linkedSources ?? []).map((l) => l.seriesUrl)];
   return [...titleKeys(item), ...urls.map(normalizeUrl).filter(Boolean)];
 }
 
 /** The bookmark of a title, also when it was made on another site, or -1. */
-export function findBookmarkIndex(bookmarks: BookmarkItem[], item: BookmarkQuery): number {
+export function findBookmarkIndex(
+  bookmarks: readonly BookmarkQuery[],
+  item: BookmarkQuery
+): number {
   const url = normalizeUrl(item.seriesUrl);
   const samePage = url ? bookmarks.findIndex((b) => normalizeUrl(b.seriesUrl) === url) : -1;
   if (samePage !== -1) return samePage;
@@ -211,13 +215,14 @@ export function unlinkFromBookmarks(
   );
 }
 
-/** The same title can be weeks ahead on another site, so every linked site counts. */
+/** The same title can be weeks ahead on another site, so every linked site that is shown counts. */
 export function chapterPagesFor(
   bookmark: BookmarkItem,
   savedLinks: LinkedSeriesRef[],
-  removedUrls: readonly string[] = []
+  removedUrls: readonly string[] = [],
+  visible: readonly SourceId[] = ALL_SOURCE_IDS
 ): string[] {
-  const links = [...(bookmark.linkedSources ?? []), ...savedLinks]
+  const links = visibleLinks([...(bookmark.linkedSources ?? []), ...savedLinks], visible)
     .map((l) => l.seriesUrl)
     .filter((url) => !removedUrls.includes(url));
   return [...new Set([bookmark.seriesUrl, ...links])];

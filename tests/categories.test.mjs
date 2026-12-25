@@ -61,9 +61,9 @@ test('category ids and labels are unique', () => {
 
 test('live: a category returns merged series, filtered by type and source', async () => {
   const [all, korean, none] = await Promise.all([
-    fetchCategoryCatalog({ category: byId('fantasy'), source: 'all', page: 1 }),
-    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', source: 'upmanga', page: 1 }),
-    fetchCategoryCatalog({ category: byId('system'), source: 'darkmanga', page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), sources: SOURCES.map((s) => s.id), page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', sources: ['upmanga'], page: 1 }),
+    fetchCategoryCatalog({ category: byId('system'), sources: ['darkmanga'], page: 1 }),
   ]);
   assert.ok(all.items.length > 20, `only ${all.items.length} series`);
   assert.ok(new Set(all.items.map((i) => i.sourceId)).size >= 3);
@@ -74,10 +74,10 @@ test('live: a category returns merged series, filtered by type and source', asyn
 
 test('live: categories and types work on Sodsai and Manga168', async () => {
   const [sodsai, m168, m168Next, none] = await Promise.all([
-    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', source: 'sodsai', page: 1 }),
-    fetchCategoryCatalog({ category: byId('romance'), type: 'manhua', source: 'manga168', page: 1 }),
-    fetchCategoryCatalog({ category: byId('romance'), type: 'manhua', source: 'manga168', page: 2 }),
-    fetchCategoryCatalog({ category: byId('system'), source: 'manga168', page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', sources: ['sodsai'], page: 1 }),
+    fetchCategoryCatalog({ category: byId('romance'), type: 'manhua', sources: ['manga168'], page: 1 }),
+    fetchCategoryCatalog({ category: byId('romance'), type: 'manhua', sources: ['manga168'], page: 2 }),
+    fetchCategoryCatalog({ category: byId('system'), sources: ['manga168'], page: 1 }),
   ]);
   assert.ok(sodsai.items.length > 0);
   assert.ok(sodsai.items.every((i) => i.sourceId === 'sodsai' && /manhwa/i.test(i.type)));
@@ -89,9 +89,9 @@ test('live: categories and types work on Sodsai and Manga168', async () => {
 
 test('live: categories and types work on BlackCat, BullyManga, and NanoManga', async () => {
   const [cat, bully, nano] = await Promise.all([
-    fetchCategoryCatalog({ category: byId('fantasy'), source: 'blackcat', page: 1 }),
-    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manga', source: 'bullymanga', page: 1 }),
-    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', source: 'nanomanga', page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), sources: ['blackcat'], page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manga', sources: ['bullymanga'], page: 1 }),
+    fetchCategoryCatalog({ category: byId('fantasy'), type: 'manhwa', sources: ['nanomanga'], page: 1 }),
   ]);
   assert.ok(cat.items.length > 0 && cat.items.every((i) => i.sourceId === 'blackcat'));
   assert.ok(bully.items.length > 0 && bully.items.every((i) => i.sourceId === 'bullymanga' && i.type === 'Manga'));

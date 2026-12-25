@@ -35,6 +35,7 @@ import {
 import type { BookmarkItem, HistoryItem, MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
+import { confirmRemoveBookmark } from '../components/confirmRemoveBookmark';
 import { EmptyView } from '../components/StateView';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -120,24 +121,17 @@ export function LibraryScreen() {
   );
 
   const handleRemoveBookmark = (item: BookmarkItem) => {
-    Alert.alert('ลบบุ๊กมาร์ก', `ต้องการลบ "${item.title}" ออกจากชั้นหนังสือหรือไม่?`, [
-      { text: 'ยกเลิก', style: 'cancel' },
-      {
-        text: 'ลบออก',
-        style: 'destructive',
-        onPress: () => {
-          void toggleBookmark({
-            canonicalKey: item.canonicalKey,
-            sourceId: item.sourceId,
-            seriesUrl: item.seriesUrl,
-            title: item.title,
-            coverUrl: item.coverUrl,
-            type: item.type,
-            linkedSources: item.linkedSources,
-          }).then(() => loadData());
-        },
-      },
-    ]);
+    confirmRemoveBookmark(item, () => {
+      void toggleBookmark({
+        canonicalKey: item.canonicalKey,
+        sourceId: item.sourceId,
+        seriesUrl: item.seriesUrl,
+        title: item.title,
+        coverUrl: item.coverUrl,
+        type: item.type,
+        linkedSources: item.linkedSources,
+      }).then(() => loadData());
+    });
   };
 
   const handleClearHistory = () => {

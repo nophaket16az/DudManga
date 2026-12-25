@@ -180,7 +180,12 @@ test('live: sodsai catalog, search, detail, and chapter parsing', async () => {
   const search = await gomanga.searchSource('sodsai', 'Kagurabachi', true);
   assert.ok(search.length >= 1, 'expected sodsai Kagurabachi search result');
 
-  const detail = await gomanga.fetchMangaDetail(catalog.items[0].url);
+  // A title that was just added can be listed before it has any chapter.
+  let detail;
+  for (const item of catalog.items.slice(0, 5)) {
+    detail = await gomanga.fetchMangaDetail(item.url);
+    if (detail.chapters.length > 0) break;
+  }
   assert.ok(detail.chapters.length >= 1, 'expected sodsai detail chapters >= 1');
 
   const chapter = await gomanga.fetchChapter(detail.chapters[0].url);
@@ -306,7 +311,7 @@ test('live: 10-source catalog merges screenshot duplicates and syncs Kagurabachi
   const awakeners = catalog.items.filter((i) => /Strongest\s+Awakeners/i.test(i.title));
   assert.ok(awakeners.length <= 1, `expected Strongest Awakeners to merge into <=1 card, got ${awakeners.length}`);
 
-  const search = await gomanga.searchAllSources('Kagurabachi', 'all', true);
+  const search = await gomanga.searchAllSources('Kagurabachi', sources.SOURCES.map((s) => s.id), true);
   assert.ok(search.length >= 1, 'expected Kagurabachi search result');
   const kagura = search.find((item) => item.title.toLowerCase().includes('kagurabachi')) ?? search[0];
   assert.ok((kagura.linkedSources?.length ?? 0) >= 3, 'expected Kagurabachi to link >=3 sources');

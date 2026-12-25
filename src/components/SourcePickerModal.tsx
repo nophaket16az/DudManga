@@ -2,17 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
-import { MIN_MERGED_SOURCES, SOURCES, type SourceId } from '../services/sources';
+import { getSourceById, MIN_MERGED_SOURCES, type SourceId } from '../services/sources';
 
 interface Props {
   visible: boolean;
+  sources: SourceId[];
   selected: SourceId[];
   onClose: () => void;
   onSave: (sources: SourceId[]) => void;
 }
 
 /** Lets the reader choose which sites the combined home list loads. */
-export function SourcePickerModal({ visible, selected, onClose, onSave }: Props) {
+export function SourcePickerModal({ visible, sources, selected, onClose, onSave }: Props) {
   const [draft, setDraft] = useState<SourceId[]>(selected);
 
   useEffect(() => {
@@ -37,7 +38,7 @@ export function SourcePickerModal({ visible, selected, onClose, onSave }: Props)
           <Text style={styles.hint}>ยิ่งเลือกน้อย ยิ่งโหลดเร็วและใช้เน็ตน้อยลง</Text>
 
           <ScrollView style={styles.list}>
-            {SOURCES.map((src) => {
+            {sources.map(getSourceById).map((src) => {
               const checked = draft.includes(src.id);
               return (
                 <Pressable

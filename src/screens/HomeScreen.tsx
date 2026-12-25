@@ -19,8 +19,9 @@ import { COLORS } from '../theme';
 import { fetchAggregatedCatalog } from '../services/gomanga';
 import { appendSeriesCards } from '../services/seriesMatcher';
 import {
+  ALL_SOURCE_IDS,
   getSourceById,
-  SOURCES,
+  MIN_MERGED_SOURCES,
   type SourceFilter,
   type SourceId,
 } from '../services/sources';
@@ -38,7 +39,8 @@ import {
 import type { MangaCardItem } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
 import { CardGrid } from '../components/CardGrid';
-import { useCardMarks } from '../components/useCardMarks';
+import { hideCard, useCardMarks } from '../components/useCardMarks';
+import { useVisibleSources } from '../components/useVisibleSources';
 import { EmptyView, ErrorView, LoadingView } from '../components/StateView';
 import { SourcePickerModal } from '../components/SourcePickerModal';
 import { UpdateModal } from '../components/UpdateModal';
@@ -57,6 +59,7 @@ function formatTimeHHMM(ts: number): string {
 export function HomeScreen() {
   const navigation = useNavigation<NavProp>();
 
+  const visibleSources = useVisibleSources();
   const [selectedSource, setSelectedSource] = useState<SourceFilter | null>(null);
   const [mergedSources, setMergedSources] = useState<SourceId[]>([]);
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -155,16 +158,18 @@ export function HomeScreen() {
   );
 
   useEffect(() => {
-    void Promise.all([getHomeSource(), getMergedSources()]).then(([source, merged]) => {
-      setMergedSources(merged);
-      setSelectedSource(source);
-    });
-  }, []);
+    if (!visibleSources) return;
+    void Promise.all([getHomeSource(visibleSources), getMergedSources(visibleSources)]).then(
+      ([source, merged]) => {
+        setMergedSources(merged);
+        setSelectedSource(source);
+      }
+    );
+  }, [visibleSources]);
 
-  const sites = useMemo(() => {
-    if (!selectedSource) return null;
-    return selectedSource === 'all' ? mergedSources : [selectedSource];
-  }, [selectedSource, mergedSources]);
+  // Compared by content, so the list only loads again when its own sites change.
+  const siteKey = selectedSource === 'all' ? mergedSources.join() : selectedSource;
+  const sites = useMemo(() => (siteKey ? (siteKey.split(',') as SourceId[]) : null), [siteKey]);
 
   const handleSelectSource = (source: SourceFilter) => {
     setSelectedSource(source);
@@ -174,7 +179,8 @@ export function HomeScreen() {
   const handleSaveMerged = (chosen: SourceId[]) => {
     setPickerVisible(false);
     setMergedSources(chosen);
-    void saveMergedSources(chosen);
+    // Choosing every site also covers the hidden ones, for when they are shown again.
+    void saveMergedSources(chosen.length === visibleSources?.length ? ALL_SOURCE_IDS : chosen);
     handleSelectSource('all');
   };
 
@@ -259,6 +265,15 @@ export function HomeScreen() {
           </Pressable>
 
           <Pressable
+            onPress={() => navigation.navigate('Settings')}
+            style={({ pressed }) => [styles.updateIconBtn, pressed && styles.pressed]}
+            accessibilityLabel="ตั้งค่า"
+            hitSlop={6}
+          >
+            <Ionicons name="settings-outline" size={18} color={COLORS.textSecondary} />
+          </Pressable>
+
+          <Pressable
             onPress={() => setMangaOnly((prev) => !prev)}
             style={({ pressed }) => [
               styles.togglePill,
@@ -287,7 +302,7 @@ export function HomeScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.sourceBar}
         >
-          {selectedSource ? (
+          {selectedSource && visibleSources && visibleSources.length >= MIN_MERGED_SOURCES ? (
             <View style={[styles.mergedChip, merged && styles.mergedChipActive]}>
               <Pressable
                 onPress={() => handleSelectSource('all')}
@@ -311,7 +326,7 @@ export function HomeScreen() {
               </Pressable>
             </View>
           ) : null}
-          {SOURCES.map((src) => {
+          {(visibleSources ?? []).map(getSourceById).map((src) => {
             const active = selectedSource === src.id;
             return (
               <Pressable
@@ -358,6 +373,7 @@ export function HomeScreen() {
         <CardGrid
           items={cards}
           onPressItem={handlePressCard}
+          onLongPressItem={hideCard}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -390,6 +406,7 @@ export function HomeScreen() {
 
       <SourcePickerModal
         visible={pickerVisible}
+        sources={visibleSources ?? []}
         selected={mergedSources}
         onClose={() => setPickerVisible(false)}
         onSave={handleSaveMerged}

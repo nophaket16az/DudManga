@@ -11,7 +11,9 @@ import React, {
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Dimensions,
   FlatList,
+  Platform,
   Pressable,
   StatusBar,
   StyleSheet,
@@ -26,7 +28,6 @@ import {
   type RouteProp,
 } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { chapterCache, USER_AGENT } from '../services/gomanga';
@@ -35,11 +36,16 @@ import {
   buildPageLayouts,
   countPagesToPrefetch,
   findPageAtOffset,
+  firstPageBeyondList,
+  graphicsBudgetBytes,
   isGiantStrip,
+  listWindowSize,
+  MAX_LIST_WINDOW,
   type PageLayout,
 } from '../services/readerLayout';
 import { buildCanonicalSeriesKey, findSyncedIndex } from '../services/seriesMatcher';
 import { detectSourceFromUrl, getSourceById } from '../services/sources';
+import { SAVES_FILES_ONLY, savePagesAhead } from '../services/savePagesAhead';
 import { recordHistory } from '../services/storage';
 import type { ChapterData, ChapterMirror, SyncedChapter } from '../services/types';
 import type { RootStackParamList } from '../navigation/types';
@@ -54,6 +60,7 @@ const MAX_WAIT_FOR_SIZES_MS = 700;
 const SIZE_UPDATE_INTERVAL_MS = 150;
 const HISTORY_DELAY_MS = 800;
 const PRELOAD_NEXT_CHAPTER_AT = 0.6;
+const FIRST_PAGES = 2;
 const KEEP_READING_POSITION = { minIndexForVisible: 0 };
 
 function imageHeaders(chapterUrl: string): Record<string, string> {
@@ -227,12 +234,14 @@ export function ReaderScreen() {
   const [error, setError] = useState<string | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
   const [sizesVersion, setSizesVersion] = useState(0);
+  const [scrolledListKey, setScrolledListKey] = useState<string | null>(null);
 
   const listRef = useRef<FlatList<string>>(null);
   const hudRef = useRef<ReaderHudHandle>(null);
   const imagesRef = useRef<string[]>([]);
   const layoutsRef = useRef<PageLayout[]>([]);
   const headersRef = useRef<Record<string, string>>({});
+  const windowSizeRef = useRef(MAX_LIST_WINDOW);
   const nextUrlRef = useRef<string | null>(null);
   const pageIndexRef = useRef(-1);
   const offsetRef = useRef(0);
@@ -365,9 +374,21 @@ export function ReaderScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [images, screenWidth, sizesVersion]
   );
+  // Only Android limits graphics memory by screen size.
+  const windowSize = useMemo(() => {
+    if (Platform.OS !== 'android') return MAX_LIST_WINDOW;
+    const screen = Dimensions.get('screen');
+    return listWindowSize(
+      images.map(getPageSize),
+      layouts,
+      screenHeight,
+      graphicsBudgetBytes(screen.width * screen.scale, screen.height * screen.scale)
+    );
+  }, [images, layouts, screenHeight]);
   imagesRef.current = images;
   layoutsRef.current = layouts;
   headersRef.current = headers;
+  windowSizeRef.current = windowSize;
 
   const refreshSizes = useCallback(() => setSizesVersion((v) => v + 1), []);
 
@@ -416,8 +437,8 @@ export function ReaderScreen() {
       .then(async (data) => {
         await measureFirstPages(data, url);
         const first = (data.sources[0]?.images ?? data.images)[0];
-        if (first && !isGiantStrip(getPageSize(first))) {
-          await Image.prefetch(first, { headers: imageHeaders(url) });
+        if (first && (SAVES_FILES_ONLY || !isGiantStrip(getPageSize(first)))) {
+          savePagesAhead([first], imageHeaders(url));
         }
       })
       .catch(() => {
@@ -437,12 +458,9 @@ export function ReaderScreen() {
         pageIndexRef.current = index;
         hudRef.current?.setPageIndex(index);
         const urls = imagesRef.current;
-        const count = countPagesToPrefetch(urls.map(getPageSize), index);
-        if (count > 0) {
-          void Image.prefetch(urls.slice(index + 1, index + 1 + count), {
-            headers: headersRef.current,
-          });
-        }
+        const first = firstPageBeyondList(pages, offset, screenHeight, windowSizeRef.current);
+        const count = countPagesToPrefetch(urls.map(getPageSize), first, SAVES_FILES_ONLY);
+        savePagesAhead(urls.slice(first, first + count), headersRef.current);
       }
       if (offset + screenHeight >= (last.offset + last.length) * PRELOAD_NEXT_CHAPTER_AT) {
         preloadNextChapter();
@@ -451,10 +469,13 @@ export function ReaderScreen() {
     [screenHeight, preloadNextChapter]
   );
 
+  const listKey = `${chapter?.chapterUrl}#${sourceIndex}`;
   const handleScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) =>
-      updatePosition(event.nativeEvent.contentOffset.y),
-    [updatePosition]
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      setScrolledListKey(listKey);
+      updatePosition(event.nativeEvent.contentOffset.y);
+    },
+    [listKey, updatePosition]
   );
 
   useEffect(() => {
@@ -610,15 +631,16 @@ export function ReaderScreen() {
         </Pressable>
       ) : (
         <FlatList
-          key={`${chapter?.chapterUrl}#${sourceIndex}`}
+          key={listKey}
           ref={listRef}
           data={images}
           keyExtractor={(item, idx) => `${idx}#${item}`}
           renderItem={renderPage}
           getItemLayout={getItemLayout}
           removeClippedSubviews={false}
-          windowSize={9}
-          initialNumToRender={2}
+          windowSize={windowSize}
+          // The list never lets go of these pages, so stop asking for them once it is moving.
+          initialNumToRender={scrolledListKey === listKey ? 0 : FIRST_PAGES}
           maxToRenderPerBatch={2}
           maintainVisibleContentPosition={KEEP_READING_POSITION}
           onScroll={handleScroll}

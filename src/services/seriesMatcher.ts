@@ -234,6 +234,15 @@ export function combineLinks(
   return links;
 }
 
+/** The links to visible sites. A title always keeps the site it was opened from. */
+export function visibleLinks(
+  links: LinkedSeriesRef[],
+  visible: readonly SourceId[],
+  ownSourceId?: SourceId
+): LinkedSeriesRef[] {
+  return links.filter((l) => l.sourceId === ownSourceId || visible.includes(l.sourceId));
+}
+
 export function parseChapterNumericOrder(chapterNum: string): number {
   const n = Number.parseFloat(chapterNum);
   return Number.isFinite(n) ? n : -1;

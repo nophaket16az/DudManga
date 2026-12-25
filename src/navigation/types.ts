@@ -12,6 +12,7 @@ export type MainTabParamList = {
 
 export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  Settings: undefined;
   Category: { categoryId?: string; type?: ComicType };
   MangaDetail: {
     seriesUrl?: string;
