@@ -39,12 +39,16 @@ const KEYS = {
   hiddenSources: '@gomanga/hidden_sources',
   syncAllSources: '@gomanga/sync_hidden_sources',
   hiddenTitles: '@gomanga/hidden_titles',
+  storyChecks: '@gomanga/story_checks',
 } as const;
 
 const MAX_HISTORY = 100;
 const MAX_READ_CHAPTERS = 2000;
 const MAX_LINKED_SERIES = 300;
 const MAX_RECENT_SEARCHES = 12;
+const MAX_STORY_CHECKS = 500;
+/** A site can have had the wrong pages in a chapter. */
+const CHECK_AGAIN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 async function readJson<T>(key: string, fallback: T): Promise<T> {
   try {
@@ -354,6 +358,30 @@ export async function removeLinkFromSeries(
     unlinkFromBookmarks(await getBookmarks(), canonicalKey, removed)
   );
   return nextLinks;
+}
+
+interface StoryCheck {
+  same: boolean;
+  checkedAt: number;
+}
+
+/** Whether titles tell the same story, by `storyPairKey`. */
+export async function getStoryChecks(): Promise<Map<string, boolean>> {
+  const all = await readJson<Record<string, StoryCheck>>(KEYS.storyChecks, {});
+  const oldest = Date.now() - CHECK_AGAIN_AFTER_MS;
+  return new Map(
+    Object.entries(all ?? {})
+      .filter(([, check]) => check.same || check.checkedAt > oldest)
+      .map(([pair, check]) => [pair, check.same])
+  );
+}
+
+export async function saveStoryCheck(pair: string, same: boolean): Promise<void> {
+  const all = (await readJson<Record<string, StoryCheck>>(KEYS.storyChecks, {})) ?? {};
+  const newestFirst = Object.entries({ ...all, [pair]: { same, checkedAt: Date.now() } }).sort(
+    ([, a], [, b]) => b.checkedAt - a.checkedAt
+  );
+  await writeJson(KEYS.storyChecks, Object.fromEntries(newestFirst.slice(0, MAX_STORY_CHECKS)));
 }
 
 export async function getRecentSearches(): Promise<string[]> {

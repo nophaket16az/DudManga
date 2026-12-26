@@ -12,8 +12,10 @@
     "expo": "~58.1.5",
     "expo-file-system": "~58.0.18",
     "expo-image": "~58.0.19",
+    "expo-image-manipulator": "~58.0.16",
     "expo-intent-launcher": "~58.0.3",
     "expo-status-bar": "~58.0.6",
+    "fflate": "^0.8.4",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-android-widget": "^0.26.1",
@@ -32,7 +34,7 @@
     "typecheck": "tsc --noEmit",
     "build:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1",
     "serve:update": "node scripts/serve-update.mjs",
-    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/manga168.ts src/services/blackcat.ts src/services/bullymanga.ts src/services/nanomanga.ts src/services/gomanga.ts src/services/updaterParser.ts src/services/readerLayout.ts src/services/chapterCache.ts src/services/categories.ts src/services/progressivePages.ts src/services/bookmarkUpdates.ts src/services/bookmarkWidget.ts src/services/hiddenTitles.ts src/services/linkedCards.ts && node --test tests/scraper.test.mjs tests/reader.test.mjs tests/categories.test.mjs tests/progressive.test.mjs tests/bookmarks.test.mjs tests/widget.test.mjs tests/sites.test.mjs tests/marks.test.mjs tests/visible.test.mjs tests/hidden.test.mjs tests/duplicates.test.mjs"
+    "test:scraper": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --outDir .tmp-test --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck src/services/sources.ts src/services/types.ts src/services/seriesMatcher.ts src/services/parser.ts src/services/manga168.ts src/services/blackcat.ts src/services/bullymanga.ts src/services/nanomanga.ts src/services/gomanga.ts src/services/updaterParser.ts src/services/readerLayout.ts src/services/chapterCache.ts src/services/categories.ts src/services/progressivePages.ts src/services/bookmarkUpdates.ts src/services/bookmarkWidget.ts src/services/hiddenTitles.ts src/services/linkedCards.ts src/services/knownStories.ts src/services/storyMatch.ts src/services/greyPng.ts && node --test tests/scraper.test.mjs tests/reader.test.mjs tests/categories.test.mjs tests/progressive.test.mjs tests/bookmarks.test.mjs tests/widget.test.mjs tests/sites.test.mjs tests/marks.test.mjs tests/visible.test.mjs tests/hidden.test.mjs tests/duplicates.test.mjs tests/story.test.mjs"
   },
   "private": true
 }

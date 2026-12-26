@@ -14,7 +14,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { searchAllSources } from '../services/gomanga';
+import { getKnownStories } from '../services/knownStories';
 import { joinLinkedCards } from '../services/linkedCards';
+import { checkSimilarCards } from '../services/storyChecker';
 import { getSourceById, type SourceFilter, type SourceId } from '../services/sources';
 import {
   addRecentSearch,
@@ -48,7 +50,12 @@ export function SearchScreen() {
 
   const [results, setResults] = useState<MangaCardItem[]>([]);
   const [linkedSeries, setLinkedSeries] = useState<LinkedSeriesRecord[]>([]);
-  const items = useMemo(() => joinLinkedCards(results, linkedSeries), [results, linkedSeries]);
+  const [sameStories, setSameStories] = useState<ReadonlySet<string>>(new Set());
+  const [checkingStories, setCheckingStories] = useState(false);
+  const items = useMemo(
+    () => joinLinkedCards(results, linkedSeries, sameStories, getKnownStories()),
+    [results, linkedSeries, sameStories]
+  );
   const cards = useCardMarks(items);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -68,6 +75,22 @@ export function SearchScreen() {
     useCallback(() => {
       void getAllLinkedSeries().then((all) => setLinkedSeries(Object.values(all)));
     }, [])
+  );
+
+  // Goes on where it stopped when the reader comes back from a title.
+  useFocusEffect(
+    useCallback(() => {
+      if (results.length < 2) return;
+      const controller = new AbortController();
+      void checkSimilarCards(results, controller.signal, {
+        onSameStories: setSameStories,
+        onChecking: setCheckingStories,
+      });
+      return () => {
+        controller.abort();
+        setCheckingStories(false);
+      };
+    }, [results])
   );
 
   const executeSearch = useCallback(
@@ -285,6 +308,7 @@ export function SearchScreen() {
               <Text style={styles.resultMeta}>
                 ผลการค้นหา &quot;{activeQuery}&quot; ({cards.length} เรื่อง
                 {cards.length < items.length ? ` • ซ่อนไว้ ${items.length - cards.length}` : ''})
+                {checkingStories ? ' • กำลังเช็คเรื่องที่คล้ายกัน...' : ''}
               </Text>
             ) : undefined
           }
